@@ -26,7 +26,7 @@ Mở thư mục ProjectChatGPT rồi nhấp đúp Pianora.html. Trình duyệt C
 
 3. ĐỌC SHEET NHẠC PHỨC TẠP & MÔ PHỎNG BÀN TAY
 - Khuông nhạc hỗ trợ: đầy đủ khóa biểu từ 7 dấu giáng đến 7 dấu thăng, dấu hóa thăng/giáng/bình/thăng kép/giáng kép, tách đầu nốt quãng hai, chùm liên ba (tuplets), dấu nối ngân (ties), nhiều bè (multi-voice), 8va / 8vb, ký hiệu hợp âm (C, Dm7, Bb, G13…), sắc thái động học (dynamics), ký hiệu pedal (Ped. — *), phóng to/thu nhỏ khuông nhạc và tô màu ô nhịp khó.
-- Mô phỏng bàn tay có 3 chế độ (trong biểu tượng Cài đặt hiển thị): Tự nhiên + cổ tay, Trong suốt (dễ nhìn phím) và Chỉ chấm ngón. Hỗ trợ dịch độ sâu khi bấm phím đen, nghiêng cổ tay và lớp vẽ luồn ngón cái.
+- Trong Cài đặt hiển thị, chọn Kiểu tay để chuyển giữa 3D/4D Chân thực, Minh họa, 3D Trong suốt hoặc Chỉ chấm ngón. Bàn tay điều chỉnh độ sâu trên phím đen và chuẩn bị thế bấm cho các nốt tiếp theo. Nếu số ngón mâu thuẫn hoặc hợp âm vượt tầm với, dấu tròn trên phím chỉ nốt chưa thể chạm tới.
 
 4. THÊM SHEET NHẠC & TỰ CHUYỂN THÀNH BÀI LUYỆN TẬP
 - Vào "Thư viện" → "Thêm sheet nhạc" (hoặc kéo thả thẳng tệp vào trang):

@@ -1,65 +1,20 @@
 'use strict';
-// Zero-dependency real-time WebGL 3D/4D anatomical piano hand engine (pianist's POV).
-// - True 21-joint skeletal rig per hand with RIGID human bone lengths (zero rubber stretching!)
-// - Analytical bone-length-preserving 2-bone IK + anatomical abduction & wrist tilt solver
-//   so octaves, 9ths, and wide arpeggios extend fingers naturally instead of deforming them.
-// - Smooth sculpted 3D meshes: tapered elliptical phalanges with knuckle swellings,
-//   anatomical curved fingernails, dorsal palm dome, thenar & hypothenar muscle pads,
-//   crisp white shirt cuff, and tailored dark espresso pianist suit sleeve + pearl button.
-// - GLSL Subsurface Scattering (SSS) skin shader + dynamic keybed glow bounce lighting
-//   (pressed blue/purple keys illuminate the nearby fingers in real time!).
-// - 4D time physics: smooth spring-damper inertia, look-ahead anticipation hover,
-//   velocity-scaled key strike, follow-through release, and subtle breathing motion.
-
+// The hand is posed in keyboard space, independent of playback frame rate.
 const PianoraHand3D = (() => {
-  // Minimal fast 4x4 matrix math (column-major Float32Array)
-  function mat4Perspective(fovRad, aspect, near, far) {
-    const f = 1.0 / Math.tan(fovRad / 2);
-    const nf = 1 / (near - far);
+  // World units are white key widths. X runs along the keys, Y points up,
+  // Z towards the pianist. An orthographic view keeps every key centre fixed.
+  function keyboardView({w, h, unit, keyH}) {
+    const scale = Math.min(unit * .96, keyH / 6.15);
+    const offset = (keyH - 6.15 * scale) * .45 + .24 * scale;
     return new Float32Array([
-      f / aspect, 0, 0, 0,
-      0, f, 0, 0,
-      0, 0, (far + near) * nf, -1,
-      0, 0, (2 * far * near) * nf, 0
+      2 * unit / w, 0, 0, 0,
+      0, .16 * 2 * scale / h, -1 / 32, 0,
+      0, -2 * scale / h, -.16 / 32, 0,
+      -1, 1 - 2 * offset / h, 0, 1
     ]);
-  }
-  function mat4LookAt(eye, target, up) {
-    const zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-    let len = Math.hypot(zx, zy, zz) || 1;
-    const z0 = zx / len, z1 = zy / len, z2 = zz / len;
-    const xx = up[1] * z2 - up[2] * z1, xy = up[2] * z0 - up[0] * z2, xz = up[0] * z1 - up[1] * z0;
-    len = Math.hypot(xx, xy, xz) || 1;
-    const x0 = xx / len, x1 = xy / len, x2 = xz / len;
-    const y0 = z1 * x2 - z2 * x1, y1 = z2 * x0 - z0 * x2, y2 = z0 * x1 - z1 * x0;
-    return new Float32Array([
-      x0, y0, z0, 0,
-      x1, y1, z1, 0,
-      x2, y2, z2, 0,
-      -(x0 * eye[0] + x1 * eye[1] + x2 * eye[2]),
-      -(y0 * eye[0] + y1 * eye[1] + y2 * eye[2]),
-      -(z0 * eye[0] + z1 * eye[1] + z2 * eye[2]),
-      1
-    ]);
-  }
-  function mat4Mul(a, b) {
-    const out = new Float32Array(16);
-    for (let i = 0; i < 4; i++) {
-      for (let j = 0; j < 4; j++) {
-        out[j * 4 + i] =
-          a[i] * b[j * 4] +
-          a[4 + i] * b[j * 4 + 1] +
-          a[8 + i] * b[j * 4 + 2] +
-          a[12 + i] * b[j * 4 + 3];
-      }
-    }
-    return out;
   }
   function projectPoint(vp, p, w, h) {
-    const x = vp[0]*p[0] + vp[4]*p[1] + vp[8]*p[2] + vp[12];
-    const y = vp[1]*p[0] + vp[5]*p[1] + vp[9]*p[2] + vp[13];
-    const z = vp[2]*p[0] + vp[6]*p[1] + vp[10]*p[2] + vp[14];
-    const cw = vp[3]*p[0] + vp[7]*p[1] + vp[11]*p[2] + vp[15] || 1;
-    return { x: (x / cw * 0.5 + 0.5) * w, y: (1 - (y / cw * 0.5 + 0.5)) * h, z: z / cw };
+    return { x: vp[0] * p[0] * w / 2, y: (1 - vp[13] - vp[5]*p[1] - vp[9]*p[2]) * h / 2 };
   }
 
   // Vector helpers
@@ -72,12 +27,10 @@ const PianoraHand3D = (() => {
   const vDot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const vLerp = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
 
-  // Dynamic mesh builder (reused Float32/Uint16 arrays for buttery 60 FPS, zero GC churn!)
   class MeshBuilder {
     constructor() {
       this.pos = []; this.nor = []; this.col = []; this.mat = []; this.idx = [];
     }
-    reset() { this.pos.length = this.nor.length = this.col.length = this.mat.length = this.idx.length = 0; }
     vert(p, n, c, m) {
       const id = this.pos.length / 3;
       this.pos.push(p[0], p[1], p[2]);
@@ -106,7 +59,6 @@ const PianoraHand3D = (() => {
         for (let s = 0; s < radialSegs; s++) {
           const th = (s / radialSegs) * Math.PI * 2;
           const ct = Math.cos(th), st = Math.sin(th);
-          // Slightly flatten palmar underside (st < 0) for realistic fleshy finger pad!
           const ryEff = st < 0 ? rg.ry * (rg.flatBottom ?? 0.84) : rg.ry;
           const ox = ct * rg.rx, oy = st * ryEff;
           const pt = [
@@ -151,129 +103,103 @@ const PianoraHand3D = (() => {
         }
       }
     }
-    // Smooth ellipsoid (for knuckle domes, thenar muscle mound, cuff button, fingertip pads)
-    addEllipsoid(center, rx, ry, rz, segU, segV, col, mat) {
-      const ids = [];
-      for (let iv = 0; iv <= segV; iv++) {
-        const v = iv / segV, phi = v * Math.PI;
-        const sp = Math.sin(phi), cp = Math.cos(phi);
-        const row = [];
-        for (let iu = 0; iu < segU; iu++) {
-          const th = (iu / segU) * Math.PI * 2;
-          const ct = Math.cos(th), st = Math.sin(th);
-          const pt = [center[0] + rx*sp*ct, center[1] + ry*cp, center[2] + rz*sp*st];
-          const nm = vNorm([sp*ct/(rx||1), cp/(ry||1), sp*st/(rz||1)]);
-          row.push(this.vert(pt, nm, col, mat));
-        }
-        ids.push(row);
-      }
-      for (let iv = 0; iv < segV; iv++) {
-        for (let iu = 0; iu < segU; iu++) {
-          const iu2 = (iu + 1) % segU;
-          const a = ids[iv][iu], b = ids[iv][iu2], c = ids[iv+1][iu2], d = ids[iv+1][iu];
-          this.idx.push(a, b, c, a, c, d);
-        }
-      }
-    }
-    // Sculpted 3D fingernail plate seated organically on top of distal phalanx
-    addNail(dip, tip, upHint, width, length, col, mat) {
-      const dir = vNorm(vSub(tip, dip));
-      const right = vNorm(vCross(dir, upHint));
-      const up = vNorm(vCross(right, dir));
-      const mid = vLerp(dip, tip, 0.56);
-      const lift = width * 0.44;
-      const center = vAdd(mid, vScale(up, lift));
-      const rows = 4, cols = 6;
-      const ids = [];
-      for (let r = 0; r <= rows; r++) {
-        const v = r / rows; // 0 = cuticle, 1 = tip free edge
-        const zOff = (v - 0.48) * length;
-        const wAt = width * (v < 0.18 ? 0.72 + v * 1.4 : v > 0.78 ? 0.96 - (v - 0.78) * 1.8 : 0.98);
-        const row = [];
-        for (let c = 0; c <= cols; c++) {
-          const u = c / cols * 2 - 1; // -1..+1 across width
-          const arch = Math.cos(u * Math.PI * 0.44) * width * 0.16;
-          const pt = vAdd(
-            vAdd(center, vScale(dir, zOff)),
-            vAdd(vScale(right, u * wAt * 0.5), vScale(up, arch - (u * u) * width * 0.14))
-          );
-          const nm = vNorm(vAdd(up, vScale(right, u * 0.45)));
-          // Subtle brighter ivory free edge tip
-          const cCol = v > 0.80 ? [0.97, 0.93, 0.91] : v < 0.16 ? [0.92, 0.78, 0.76] : col;
-          row.push(this.vert(pt, nm, cCol, mat));
-        }
-        ids.push(row);
-      }
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const a = ids[r][c], b = ids[r][c+1], d = ids[r+1][c], e = ids[r+1][c+1];
-          this.idx.push(a, b, e, a, e, d);
-        }
-      }
-    }
   }
 
-  // Real-world rigid human bone lengths (in white-key-width units u, slightly scaled for clear keyboard readability)
-  // Order: 0=Thumb, 1=Index, 2=Middle, 3=Ring, 4=Pinky
+  // Lengths end at the centre of the fingertip pad. For the thumb the
+  // first link starts at the carpometacarpal joint inside the palm.
   const BONES = [
-    [1.68, 1.38, 1.02], // Thumb: metacarpal/prox/dist
-    [1.92, 1.24, 0.90], // Index
-    [2.10, 1.34, 0.96], // Middle
-    [1.96, 1.26, 0.90], // Ring
-    [1.62, 1.02, 0.80]  // Pinky
+    [1.76, 1.14, .81], [1.68, 1.04, .66], [1.83, 1.13, .70],
+    [1.72, 1.06, .65], [1.38, .88, .56]
   ];
-  const FINGER_RAD = [
-    [0.34, 0.31, 0.27, 0.24],
-    [0.27, 0.23, 0.20, 0.18],
-    [0.28, 0.24, 0.21, 0.19],
-    [0.26, 0.22, 0.19, 0.17],
-    [0.23, 0.19, 0.16, 0.14]
+  const ROOT = [
+    [-.87, -.30, 2.03], [-1.25, .08, -.06], [-.39, .16, -.20],
+    [.45, .10, -.04], [1.22, -.06, .18]
   ];
-  // Anatomical MCP anchors in local palm frame (Right hand: +X right/pinky, +Y up off keys, -Z forward toward fallboard)
-  const MCP_LOCAL = [
-    [-1.44, -0.06, 1.72], // Thumb CMC near wrist base
-    [-1.18,  0.14,-0.12], // Index MCP
-    [-0.36,  0.19,-0.25], // Middle MCP (highest arch!)
-    [ 0.46,  0.15,-0.08], // Ring MCP
-    [ 1.20,  0.04, 0.28]  // Pinky MCP
-  ];
+  const RADII = [.39, .33, .34, .316, .283];
+  // Couple the two flexion angles. The length of their resultant decreases
+  // monotonically over this range, so one scalar solve determines the pose.
+  // Rotating all three rigid links together avoids a reversed last joint.
+  function articulate(root, target, digit, side) {
+    const [a,b,c] = BONES[digit];
+    const delta = vSub(target, root);
+    const distance = vLen(delta);
+    const axis = vNorm(delta);
+    const pole = digit ? [0,1,0] : [-side,.64,0];
+    const bend = vNorm(vSub(pole, vScale(axis, vDot(axis,pole))));
+    const coupling = digit ? 1.55 : 1.38;
+    let low = 0, high = digit ? 1.42 : 1.12;
+    let x, y, angle;
+    for (let j=0; j<16; j++) {
+      angle = (low+high)/2;
+      x = a + b*Math.cos(angle) + c*Math.cos(angle*coupling);
+      y = b*Math.sin(angle) + c*Math.sin(angle*coupling);
+      if (x*x+y*y > distance*distance) low = angle;
+      else high = angle;
+    }
+    const slope = Math.atan2(y,x);
+    function link(p, len, theta) {
+      return vAdd(p,vAdd(vScale(axis,len*Math.cos(theta)),vScale(bend,len*Math.sin(theta))));
+    }
+    const pip = link(root,a,slope);
+    const dip = link(pip,b,slope-angle);
+    const tip = link(dip,c,slope-angle*coupling);
+    return {mcp:root, pip, dip, tip};
+  }
 
-  // Analytical 2-bone IK conserving 100% rigid human bone length (distal phalanx points along reach direction!)
-  function solveFingerIK(mcp, target, lengths, isThumb, isL) {
-    const [L1, L2, L3] = lengths;
-    const diff = vSub(target, mcp);
-    const totalD = vLen(diff) || 1;
-    const maxTotal = (L1 + L2 + L3) * 0.992;
-    const clampedTarget = totalD > maxTotal
-      ? vAdd(mcp, vScale(vNorm(diff), maxTotal))
-      : target;
+  // Move resting digits with the wrist while keeping playing digits over
+  // their keys. Work from the little finger inwards so the thumb has room.
+  function placeHand(pose, shift) {
+    const side = pose.hand === 'L' ? -1 : 1;
+    const xs = pose.fingers.map(f=>f.x*side - pose.center*side);
+    for (let i=0; i<5; i++) {
+      shift = Math.min(shift, xs[i]-fingerLimits[i][0]+(1-pose.fingers[i].pin));
+    }
+    for (let i=4; i>=0; i--) {
+      const room = i===4 ? shift : Math.max(0,xs[i+1]-xs[i]-.62);
+      xs[i]+=Math.min(room,shift*(1-pose.fingers[i].pin));
+    }
+    return {pose,side,center:pose.center*side+shift,xs:xs.map(x=>x-shift)};
+  }
 
-    const reachVec = vSub(clampedTarget, mcp);
-    const reachRatio = clamp(vLen(reachVec) / maxTotal, 0.35, 1.0);
-    // Align distal phalanx horizontally with the REAL finger reach vector (prevents 90° twisted claws on octaves!)
-    const horiz = vNorm([reachVec[0], 0, Math.min(-0.25, reachVec[2])]);
-    const downSlope = isThumb ? (-0.38 + reachRatio * 0.20) : (-0.64 + reachRatio * 0.42);
-    const tipDir = vNorm([horiz[0] * 0.92, downSlope, horiz[2] * 0.92]);
-    // Work backwards from TIP to DIP along distal phalanx
-    const dip = vSub(clampedTarget, vScale(tipDir, L3));
+  function solveHand({pose,side,center,xs}, stagger) {
+    const spread = clamp((xs[4]-xs[0]-4.2)/2.8,0,1);
+    const depth = pose.handDepth;
+    const pressure = Math.max(...pose.fingers.map(f=>f.press));
+    const height = 1.52 - .22*spread + .19*depth - .07*pressure + .18*pose.liftOver;
+    const z = Math.max(3.18,4.68 - depth*(.98+.5*spread) + .10*spread - side*stagger);
+    const roll = -pose.wristTilt * .36;
+    const world = (x,y,d) => [side*(center+x),height+y+roll*x,z+d];
+    const fingers = ROOT.map(([x,y,d],i) => {
+      const f = pose.fingers[i];
+      const root = world(x,y,d);
+      const lift = .22*f.lift + ((i===2 || i===3) ? pose.liftOver*.26 : 0)
+        - (i===0 ? .24*pose.tuck : 0);
+      const padY = RADII[i] + .40*f.black + lift*(1-f.press) + .36 - .44*f.press;
+      const dx = xs[i]-x, dy = padY-root[1];
+      const length = BONES[i].reduce((sum,n)=>sum+n);
+      const gap = Math.min(i ? xs[i]-xs[i-1] : 1,i<4 ? xs[i+1]-xs[i] : 1);
+      const curl = clamp((.76-gap)/.26,0,1);
+      const extension = i===0 ? .974 + .014*f.press
+        : .916 - .078*curl*(1-f.black) - .018*f.press;
+      const stretch = clamp(Math.abs(dx)/1.8,0,1);
+      const reach = length * mix(extension,.986,spread*stretch);
+      // Curl resting fingers away from the back edge when the thumb is on black.
+      const minZ = i===0 ? .80 : .56;
+      const forward = Math.min(root[2]-minZ, Math.sqrt(Math.max(.45,reach*reach-dx*dx-dy*dy)));
+      return articulate(root, [side*(center+xs[i]),padY,root[2]-forward], i, side);
+    });
+    return {fingers,world,side,pose};
+  }
 
-    const toDip = vSub(dip, mcp);
-    let d = vLen(toDip);
-    const maxReach = L1 + L2 - 0.002;
-    const minReach = Math.abs(L1 - L2) + 0.04;
-    d = clamp(d, minReach, maxReach);
-    const dir = vNorm(toDip);
-    const cosA = clamp((L1*L1 + d*d - L2*L2) / (2 * L1 * d), -1, 1);
-    const along = L1 * cosA;
-    const perp = Math.sqrt(Math.max(0, L1*L1 - along*along));
-
-    const pole = isThumb ? [isL ? 0.35 : -0.35, 0.92, 0.15] : [0, 1, -0.10];
-    let bend = vSub(pole, vScale(dir, vDot(pole, dir)));
-    if (vLen(bend) < 0.01) bend = [0, 1, 0];
-    bend = vNorm(bend);
-
-    const pip = vAdd(vAdd(mcp, vScale(dir, along)), vScale(bend, perp));
-    return { mcp, pip, dip, tip: clampedTarget, reachRatio };
+  function solveHands(left,right) {
+    const gap = left && right ? right.center-left.center : Infinity;
+    const thumbGap = left && right ? right.fingers[0].x-left.fingers[0].x : Infinity;
+    const shift = clamp(Math.max((5.68-gap)/2,.84-thumbGap),0,.92);
+    const l = left && placeHand(left,shift), r = right && placeHand(right,shift);
+    // For unisons or neighbouring thumbs, use different depths on the key.
+    const space = l && r ? l.center+l.xs[0]+r.center+r.xs[0] : Infinity;
+    const stagger = .66 * ease(clamp((1.02-space)/.54,0,1));
+    return [l && solveHand(l,stagger),r && solveHand(r,stagger)];
   }
 
   // GLSL Subsurface-Scattering Skin + Fabric + Keybed-Bounce Lighting Shader
@@ -301,7 +227,7 @@ const PianoraHand3D = (() => {
     varying vec3 vNor;
     varying vec3 vCol;
     varying vec3 vMat;
-    uniform vec3 uCamPos;
+
     uniform vec3 uGlowPosL;
     uniform vec3 uGlowColL;
     uniform vec3 uGlowPosR;
@@ -310,11 +236,11 @@ const PianoraHand3D = (() => {
 
     void main() {
       vec3 N = normalize(vNor);
-      vec3 V = normalize(uCamPos - vPos);
+      vec3 V = normalize(vec3(0.0, 1.0, 0.16));
       // Warm soft key light (studio overhead slightly left-front)
-      vec3 L1 = normalize(vec3(-0.32, 0.88, 0.42));
+      vec3 L1 = normalize(vec3(-0.50, 0.86, 0.25));
       // Cool soft fill light (ambient room reflection from front-right)
-      vec3 L2 = normalize(vec3(0.55, 0.48, -0.35));
+      vec3 L2 = normalize(vec3(0.42, 0.38, -0.62));
 
       float rough = vMat.x;
       float sss   = vMat.y;
@@ -325,7 +251,7 @@ const PianoraHand3D = (() => {
       float wrap = sss * 0.45;
       float diff1 = clamp((ndl1 + wrap) / (1.0 + wrap), 0.0, 1.0);
       float diff2 = max(dot(N, L2), 0.0) * 0.28;
-      float sssBand = pow(clamp(1.0 - abs(ndl1), 0.0, 1.0), 2.4) * sss * 0.34;
+      float sssBand = pow(clamp(1.0 - abs(ndl1), 0.0, 1.0), 2.4) * sss * 0.23;
       vec3 sssTint = vec3(0.95, 0.36, 0.22);
 
       // Hemisphere ambient (warm ivory bounce from piano keys below, neutral sky above)
@@ -335,25 +261,25 @@ const PianoraHand3D = (() => {
       // Blinn-Phong specular (subtle skin sheen, glossy fingernail, matte cloth sleeve)
       vec3 H1 = normalize(L1 + V);
       float shin = mix(64.0, 8.0, rough);
-      float spec = pow(max(dot(N, H1), 0.0), shin) * mix(0.45, 0.04, rough);
+      float spec = pow(max(dot(N, H1), 0.0), shin) * mix(0.23, 0.015, rough);
 
       // Gentle Fresnel rim light separating dark fingers/suit cleanly over dark black keys!
-      float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (0.20 + 0.14 * sss);
+      float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (0.04 + 0.045 * sss);
 
       // Dynamic 4D colored bounce light coming UP from the glowing pressed keys!
       vec3 bounce = vec3(0.0);
       float dL = length(uGlowPosL - vPos);
       if (dL < 7.0) {
         vec3 toL = normalize(uGlowPosL - vPos);
-        bounce += uGlowColL * (max(dot(N, toL) * 0.6 + 0.4, 0.0) / (1.0 + dL * dL * 0.24)) * 0.55;
+        bounce += uGlowColL * (max(dot(N, toL) * 0.6 + 0.4, 0.0) / (1.0 + dL * dL * 0.24)) * 0.28;
       }
       float dR = length(uGlowPosR - vPos);
       if (dR < 7.0) {
         vec3 toR = normalize(uGlowPosR - vPos);
-        bounce += uGlowColR * (max(dot(N, toR) * 0.6 + 0.4, 0.0) / (1.0 + dR * dR * 0.24)) * 0.55;
+        bounce += uGlowColR * (max(dot(N, toR) * 0.6 + 0.4, 0.0) / (1.0 + dR * dR * 0.24)) * 0.28;
       }
 
-      vec3 col = vCol * (amb + diff1 * vec3(1.0, 0.96, 0.92) * 0.78 + diff2 * vec3(0.84, 0.90, 1.0))
+      vec3 col = vCol * (amb + diff1 * vec3(1.0, 0.96, 0.92) * 0.64 + diff2 * vec3(0.84, 0.90, 1.0))
                + vCol * sssTint * sssBand
                + vec3(1.0, 0.96, 0.92) * spec
                + vec3(0.95, 0.92, 1.0) * fres
@@ -374,11 +300,6 @@ const PianoraHand3D = (() => {
   }
 
   let glCtx = null, glCanvas = null, glProg = null, bufs = null, locs = null, glFailed = false;
-  const handPhysics = {
-    L: { wristX: 0, wristY: 2.0, wristZ: 3.0, spanW: 0, velY: 0, initialized: false, fPos: null },
-    R: { wristX: 0, wristY: 2.0, wristZ: 3.0, spanW: 0, velY: 0, initialized: false, fPos: null }
-  };
-
   function initGL(parentCanvas) {
     if (glFailed) return null;
     if (glCtx && glCanvas) {
@@ -406,7 +327,6 @@ const PianoraHand3D = (() => {
         aCol: gl.getAttribLocation(prog, 'aCol'),
         aMat: gl.getAttribLocation(prog, 'aMat'),
         uVP: gl.getUniformLocation(prog, 'uVP'),
-        uCamPos: gl.getUniformLocation(prog, 'uCamPos'),
         uGlowPosL: gl.getUniformLocation(prog, 'uGlowPosL'),
         uGlowColL: gl.getUniformLocation(prog, 'uGlowColL'),
         uGlowPosR: gl.getUniformLocation(prog, 'uGlowPosR'),
@@ -415,8 +335,7 @@ const PianoraHand3D = (() => {
       };
       bufs = { pos: gl.createBuffer(), nor: gl.createBuffer(), col: gl.createBuffer(), mat: gl.createBuffer(), idx: gl.createBuffer() };
       gl.enable(gl.DEPTH_TEST);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
       glCtx = gl;
       parentCanvas.parentElement?.appendChild(glCanvas);
       return gl;
@@ -428,174 +347,194 @@ const PianoraHand3D = (() => {
 
   function hideGL() { if (glCanvas) glCanvas.style.display = 'none'; }
 
-  // Build full sculpted anatomical 3D hand into MeshBuilder using rigid IK + 4D physics!
-  function buildHandMesh(mb, pose, unitCount, skinCol, ghost, isL, nowSec, glowTargetOut, still) {
-    const s = isL ? -1 : 1; // +1 Right, -1 Left
-    // World X maps 0..unitCount across keyboard; Z=0 is back of keys, Z=+5.5 is front edge of white keys
-    const keyLen = 5.6;
-    const rawTargets = pose.fingers.map((f, i) => {
-      const kx = f.x; // already in white-key units (0..unitCount)
-      const isBlackKey = (f.black || 0) > 0.35;
-      // Depth Z: black keys sit back (~0.6..1.8); white keys sit comfortably forward (~2.0..3.6)
-      // Resting fingers stay gracefully extended forward so ALL 5 fingers are clearly visible!
-      const kz = isBlackKey
-        ? [2.15, 1.35, 1.15, 1.30, 1.75][i]
-        : [3.25, 1.95, 1.55, 1.85, 2.55][i];
-      const press = f.press || 0;
-      const liftOver = (pose.liftOver || 0) * (i === 2 || i === 3 ? 0.45 : 0);
-      const tuckDrop = (pose.tuck || 0) * (i === 0 ? -0.30 : 0);
-      const breathe = Math.sin(nowSec * 1.9 + i * 0.5 + (isL ? 0 : 1.7)) * 0.035;
-      const ky = f.active
-        ? Math.max(-0.05, 0.32 - press * 0.36 + (isBlackKey ? 0.38 : 0))
-        : (0.52 + liftOver + tuckDrop + breathe + (isBlackKey ? 0.40 : 0));
-      return { x: kx, y: ky, z: kz, active: !!f.active, press, black: isBlackKey };
-    });
+  const skinMat = [.78,.62,0], nailMat = [.46,.34,0];
+  const segments = 20;
+  const half = segments/2;
+  const tint = (rgb,gain,red=0) => [rgb[0]*gain+red,rgb[1]*gain,rgb[2]*gain];
 
-    // Store glow position from active fingertip for dynamic keybed bounce light
-    const actList = rawTargets.filter(t => t.active);
-    if (actList.length) {
-      const ax = actList.reduce((a, t) => a + t.x, 0) / actList.length;
-      const az = actList.reduce((a, t) => a + t.z, 0) / actList.length;
-      glowTargetOut[0] = ax; glowTargetOut[1] = 0.2; glowTargetOut[2] = az;
-    } else {
-      glowTargetOut[0] = -999; glowTargetOut[1] = -999; glowTargetOut[2] = -999;
+  function join(mb,a,b,closed=true,cut=0) {
+    for(let j=0; j<a.length-(closed?0:1); j++) {
+      if(j<cut || j>=a.length-cut) continue;
+      const k=(j+1)%a.length;
+      mb.idx.push(a[j],b[j],a[k],a[k],b[j],b[k]);
     }
+  }
 
-    // 4D spring-damper smoothing on wrist (X, Y, Z) so hand glides organically with zero teleporting!
-    const st = handPhysics[pose.hand];
-    const minX = Math.min(...rawTargets.map(t => t.x));
-    const maxX = Math.max(...rawTargets.map(t => t.x));
-    const span = maxX - minX;
-    const isWide = span > 4.6;
-    const weightSum = rawTargets.reduce((a, t) => a + (t.active ? 1.8 : 1.0), 0);
-    const tgtWristX = rawTargets.reduce((a, t) => a + t.x * (t.active ? 1.8 : 1.0), 0) / weightSum;
-    const avgBlack = actList.length ? actList.filter(t => t.black).length / actList.length : 0;
-    // Lower palm slightly & pull wrist neatly forward so white cuffs & dark sleeves frame cleanly!
-    const tgtWristY = clamp(1.48 - (isWide ? 0.25 : 0) - avgBlack * 0.08 + Math.sin(nowSec * 1.4) * 0.03, 1.12, 1.68);
-    const tgtWristZ = clamp(4.25 - avgBlack * 0.55 + (isWide ? 0.52 : 0), 3.6, 4.95);
+  // Derive the surface normal from both tangents. This includes longitudinal
+  // changes in thickness at joints and the curvature of the fingertip.
+  function loft(mb,rows,palm=false) {
+    const ids = rows.map((row,i)=>row.map(({p,n,col},j)=>{
+      const along = vSub(rows[Math.min(rows.length-1,i+1)][j].p,rows[Math.max(0,i-1)][j].p);
+      const around = vSub(row[(j+1)%row.length].p,row[(j+row.length-1)%row.length].p);
+      let normal = vNorm(vCross(along,around));
+      if (vDot(normal,n)<0) normal=vScale(normal,-1);
+      if (i===0 || vLen(normal)<.01) normal=n;
+      return mb.vert(p,normal,col,skinMat);
+    }));
+    for(let i=1;i<rows.length;i++) join(mb,ids[i-1],ids[i],true,palm && i>=2 && i<=5 ? 3 : 0);
+    return ids;
+  }
 
-    if (still || !st.initialized || Math.abs(st.wristX - tgtWristX) > 6) {
-      st.wristX = tgtWristX; st.wristY = tgtWristY; st.wristZ = tgtWristZ;
-      st.fPos = rawTargets.map(t => [t.x, t.y, t.z]);
-      st.initialized = true;
-    } else {
-      const k = 0.28; // crisp yet silky 4D follow-through
-      st.wristX += (tgtWristX - st.wristX) * k;
-      st.wristY += (tgtWristY - st.wristY) * k;
-      st.wristZ += (tgtWristZ - st.wristZ) * k;
-      rawTargets.forEach((t, i) => {
-        st.fPos[i][0] += (t.x - st.fPos[i][0]) * 0.42;
-        st.fPos[i][1] += (t.y - st.fPos[i][1]) * 0.45;
-        st.fPos[i][2] += (t.z - st.fPos[i][2]) * 0.36;
+  function fingerMesh(mb,hand,i,skin,ghost) {
+    const {mcp,pip,dip,tip}=hand.fingers[i], side=hand.side;
+    const r=RADII[i];
+    const d1=vNorm(vSub(pip,mcp)), d2=vNorm(vSub(dip,pip)), d3=vNorm(vSub(tip,dip));
+    // Transport the transverse axis along the finger, including when its
+    // last phalanx points straight down. The thumbnail faces inward.
+    const axis=vNorm(vCross(i ? d1 : vSub(tip,mcp),[0,1,0]));
+    const rings=[];
+    function ring(p,dir,width,thickness,shade=1,cap=0) {
+      const up=vNorm(vCross(axis,dir));
+      const across=vScale(vNorm(vCross(dir,up)),side);
+      const twist=i===0 ? -.68 : 0;
+      const at = (angle,offset=0) => {
+        const x=-Math.cos(angle), y=Math.sin(angle);
+        const n=vAdd(vScale(across,x),vScale(up,y));
+        const radial=vAdd(vScale(across,x*width*r),vScale(up,y*thickness*r));
+        return {p:vAdd(vAdd(p,radial),vScale(n,offset)),n,
+          col:tint(skin,shade*(.97+.03*y),cap*.035)};
+      };
+      rings.push({points:Array.from({length:segments},(_,j)=>at(j*Math.PI/half)),at,twist});
+    }
+    const mid=(a,b)=>vNorm(vAdd(a,b));
+    if (i) {
+      // The four root loops are also the forward boundary of the palm.
+      // Share a point with each neighbour at the bottom of the web.
+      const left = i===1 ? -1.67 : (ROOT[i][0]+ROOT[i-1][0])/2;
+      const right = i===4 ? 1.59 : (ROOT[i][0]+ROOT[i+1][0])/2;
+      const points=Array.from({length:segments},(_,j)=>{
+        const angle=j*Math.PI/half, x=-Math.cos(angle), y=Math.sin(angle);
+        const edge=x<0?left:right;
+        const flare=i===4 ? clamp(side*d1[0],0,1) : 0;
+        const u=Math.abs(x);
+        const neighbour=ROOT[i+Math.sign(x)];
+        const shared=(i>1 && x<0) || (i<4 && x>0);
+        const [,h,z]=ROOT[i];
+        const p=hand.world(mix(ROOT[i][0],edge,u)+(x>0 ? flare*.17*u : 0),
+          h+(shared ? (neighbour[1]-h)*.5*u*u : 0)+y*r*1.22,
+          z+(shared ? ((neighbour[2]-z)*.5+.20)*u*u : flare*.52*u*u));
+        const n=vNorm([side*x*(shared?.26:1),y+(shared && j<=half?.48:0),0]);
+        return {p,n,col:tint(skin,shared ? 1-.15*u**4 : 1)};
       });
+      rings.push({points});
+      ring(vLerp(mcp,pip,.32),d1,1.16,1.12,.98);
+      ring(vLerp(mcp,pip,.68),d1,1.05,1.01);
+      ring(vLerp(mcp,pip,.88),mid(d1,mid(d1,d2)),1.09,1.05,.985);
     }
-
-    // Palm yaw/roll follows active side slightly like a real forearm rotating!
-    const wristRoll = clamp((pose.wristTilt || 0) * 0.35, -0.22, 0.22);
-    const wristYaw  = isL ? 0.11 : -0.11; // natural inward pianist angle!
-    const cosY = Math.cos(wristYaw), sinY = Math.sin(wristYaw);
-    const cosR = Math.cos(wristRoll), sinR = Math.sin(wristRoll);
-
-    const toWorld = lp => {
-      const mx = lp[0] * s;
-      // Rotate roll around Z, yaw around Y
-      const rx = mx * cosR - lp[1] * sinR;
-      const ry = mx * sinR + lp[1] * cosR;
-      const yx = rx * cosY + lp[2] * sinY;
-      const yz = -rx * sinY + lp[2] * cosY;
-      return [st.wristX + yx, st.wristY + ry, st.wristZ + yz];
-    };
-
-    const mcpWorlds = MCP_LOCAL.map(p => toWorld(p));
-    const skinMat = ghost ? [0.22, 0.45, 0.15] : [0.52, 0.85, 0.0];
-    const nailCol = ghost ? [0.92, 0.96, 1.0] : [0.93, 0.72, 0.66];
-    const nailMat = ghost ? [0.15, 0.2, 0.25] : [0.18, 0.35, 0.0];
-    const cuffCol = ghost ? [0.90, 0.95, 1.0] : [0.96, 0.95, 0.92];
-    const cuffMat = [0.78, 0.05, 0.0];
-    const sleeveCol = ghost ? (isL ? [0.12, 0.32, 0.56] : [0.26, 0.18, 0.54]) : [0.17, 0.11, 0.08];
-    const sleeveMat = [0.92, 0.0, 0.0];
-
-    // Solve 3D rigid-length IK for all 5 fingers & render sculpted multi-ring finger tubes!
-    const solvedFingers = [];
-    for (let i = 0; i < 5; i++) {
-      const tgt = st.fPos[i];
-      const ik = solveFingerIK(mcpWorlds[i], tgt, BONES[i], i === 0, isL);
-      solvedFingers.push(ik);
-      const rad = FINGER_RAD[i];
-      // Build dense anatomical rings: MCP swelling -> proximal -> PIP swelling -> middle -> DIP -> tip pad
-      const rings = [
-        { p: ik.mcp, rx: rad[0] * 1.12, ry: rad[0] * 0.94, flatBottom: 0.78 },
-        { p: vLerp(ik.mcp, ik.pip, 0.45), rx: rad[0] * 0.96, ry: rad[0] * 0.86 },
-        { p: ik.pip, rx: rad[1] * 1.06, ry: rad[1] * 0.94 }, // subtle PIP knuckle swelling!
-        { p: vLerp(ik.pip, ik.dip, 0.50), rx: rad[1] * 0.92, ry: rad[1] * 0.82 },
-        { p: ik.dip, rx: rad[2] * 1.01, ry: rad[2] * 0.88 }, // subtle DIP joint!
-        { p: vLerp(ik.dip, ik.tip, 0.65), rx: rad[3] * 1.02, ry: rad[3] * 0.84, flatBottom: 0.70 },
-        { p: ik.tip, rx: rad[3] * 0.88, ry: rad[3] * 0.72, flatBottom: 0.68 }
-      ];
-      // Slightly rosier blush on fingertips & knuckles (authentic subsurface skin tone!)
-      mb.addTube(
-        rings, 12,
-        (u, st_) => {
-          const blush = u > 0.75 ? (u - 0.75) * 0.35 : 0;
-          const under = st_ < -0.2 ? 0.06 : 0;
-          return [
-            clamp(skinCol[0] + blush * 0.25 + under * 0.3, 0, 1),
-            clamp(skinCol[1] - blush * 0.08 + under * 0.1, 0, 1),
-            clamp(skinCol[2] - blush * 0.08 + under * 0.1, 0, 1)
-          ];
-        },
-        () => skinMat,
-        true, true
-      );
-      // Sculpted 3D fingernail seated cleanly on distal dorsal face!
-      mb.addNail(ik.dip, ik.tip, [0, 1, 0.15], rad[3] * 1.72, BONES[i][2] * 0.68, nailCol, nailMat);
-      // Soft spherical knuckle dome seamlessly bridging finger base into palm
-      if (i > 0) {
-        mb.addEllipsoid(ik.mcp, rad[0] * 1.18, rad[0] * 0.98, rad[0] * 1.15, 10, 8, [skinCol[0]+0.03, skinCol[1]+0.01, skinCol[2]], skinMat);
-      }
+    // A narrow, shallow fold over each knuckle follows the bending plane.
+    const hinge=mid(d1,d2);
+    const width=i ? 1.10 : 1.18;
+    if (i) ring(vAdd(pip,vScale(hinge,-.065)),vNorm(vLerp(hinge,d1,.17)),width,1.057,.97);
+    ring(pip,hinge,width,1.05,.92);
+    ring(vAdd(pip,vScale(hinge,.065)),vNorm(vLerp(hinge,d2,.17)),width,1.057,.98);
+    ring(vLerp(pip,dip,.15),mid(d2,mid(d1,d2)),1.04,1,.99);
+    ring(vLerp(pip,dip,.48),d2,.97,.94);
+    ring(vLerp(pip,dip,.86),mid(d2,mid(d2,d3)),.95,.93,.97);
+    ring(dip,mid(d2,d3),.97,.94,.94);
+    const nailStart=rings.length;
+    ring(vLerp(dip,tip,.22),d3,.94,.89,.98);
+    ring(vLerp(dip,tip,.48),d3,.91,.86,.99);
+    ring(vLerp(dip,tip,.77),d3,.90,.86,.985);
+    ring(tip,d3,.89,.84,.97,1);
+    for(const a of [.36,.74,1.09,1.40,Math.PI/2]){
+      ring(vAdd(tip,vScale(d3,.86*r*Math.sin(a))),d3,.89*Math.cos(a),.84*Math.cos(a),.96,1);
     }
+    const ids=loft(mb,rings.map(rg=>rg.points));
+    // Follow the same rings as the pad so the nail cannot float or turn
+    // upside down when the player curls a finger.
+    let prev;
+    [.42,.69,.74,.72,.64,.45].forEach((width,k)=>{
+      const rg=rings[nailStart+k];
+      const row=Array.from({length:9},(_,j)=>{
+        const u=(j-4)/4;
+        const {p,n}=rg.at(Math.PI/2+rg.twist+width*u, .008+.014*(1-u*u));
+        const col=ghost ? [.85,.88,1] : k===5 ? [.98,.85,.78] : tint([.96,.70,.62],1-u*u*.08);
+        return mb.vert(p,n,col,nailMat);
+      });
+      if(prev) join(mb,prev,row,false);
+      prev=row;
+    });
+    return ids[0];
+  }
 
-    // Sculpted 3D Anatomical Palm (graceful flattened dorsal arch — never a thick block!)
-    const palmRings = [
-      { p: toWorld([-0.06, -0.22, 2.30]), rx: 1.40, ry: 0.48, flatBottom: 0.72 }, // wrist joint
-      { p: toWorld([-0.04, -0.02, 1.50]), rx: 1.62, ry: 0.56, flatBottom: 0.70 }, // mid-carpal dome
-      { p: toWorld([-0.02,  0.12, 0.70]), rx: 1.72, ry: 0.58, flatBottom: 0.70 }, // full palm arch
-      { p: toWorld([ 0.02,  0.12,-0.02]), rx: 1.64, ry: 0.44, flatBottom: 0.76 }  // MCP knuckle ridge
-    ];
-    mb.addTube(palmRings, 14, (u, st_) => {
-      const topWarm = st_ > 0.2 ? 0.03 : -0.03;
-      return [skinCol[0] + topWarm, skinCol[1] + topWarm * 0.7, skinCol[2] + topWarm * 0.5];
-    }, () => skinMat, true, true);
+  function palmMesh(mb,hand,roots,thumb,skin) {
+    const {world,side}=hand;
+    const boundary=[];
+    // Stitch the dorsal and palmar halves of all four root loops into
+    // one perimeter. Adjacent fingers meet at their shared web point.
+    for (const loop of roots) boundary.push(...loop.slice(0,half));
+    for (const loop of roots.slice().reverse()) boundary.push(...loop.slice(half));
+    const rows=[boundary.map(id=>({
+      p:mb.pos.slice(3*id,3*id+3),n:mb.nor.slice(3*id,3*id+3),col:mb.col.slice(3*id,3*id+3)
+    }))];
+    const start=world(0,0,0);
+    // Depth, half-width, half-thickness, lateral offset, height, ridge relief.
+    for (const [z,w,h,dx,y,relief] of [
+      [.48,1.67,.52,0,.09,.57],[.87,1.72,.59,0,.06,.24],
+      [1.36,1.73,.64,0,.01,.12],[1.95,1.68,.65,.02,-.06,.06],
+      [2.52,1.54,.62,.07,-.15,0],[3.06,1.36,.60,.14,-.21,0],
+      [3.56,1.28,.61,.21,-.26,0],[4.16,1.30,.65,.30,-.30,0]
+    ]) {
+      rows.push(rows[0].map(({p},j)=>{
+        const u=j/(4*half);
+        const x=u<=1 ? u*2-1 : 3-u*2;
+        const sy=u<=1 ? 1 : -1;
+        const crown=Math.sqrt(Math.max(0,1-x**4));
+        const ridge = Math.cos(Math.PI*2*j/half);
+        const tendon = sy>0 ? -.046*ridge*crown*Math.max(0,1-z/2.8) : 0;
+        const target=world(dx+x*w,y+sy*h*crown+tendon,z);
+        const pt=[mix(target[0],p[0],relief),mix(target[1],p[1]+sy*.07,relief),target[2]+(p[2]-start[2])*relief];
+        return {p:pt,n:[side*x,sy*crown,0],col:tint(skin,1-.035*Math.abs(x))};
+      }));
+    }
+    // The opening occupies six columns and four rows on the radial
+    // side of the palm. Wrap its 20 edges onto the first thumb loop.
+    const ids=loft(mb,rows,true);
+    const rim=[];
+    const edge=(row,j)=>rim.push(ids[row][(j+boundary.length)%boundary.length]);
+    for(let j=0;j<3;j++)edge(5,j);
+    for(let k=5;k>1;k--)edge(k,3);
+    for(let j=3;j>-3;j--)edge(1,j);
+    for(let k=1;k<5;k++)edge(k,-3);
+    for(let j=-3;j<0;j++)edge(5,j);
+    const xyz=(array,id)=>array.slice(3*id,3*id+3);
+    let prev=rim;
+    for(const u of [.25,.50,.75]){
+      const row=rim.map((id,j)=>{
+        const a=xyz(mb.pos,id),b=xyz(mb.pos,thumb[j]);
+        const na=xyz(mb.nor,id),nb=xyz(mb.nor,thumb[j]);
+        const web = Math.max(0,-Math.cos(j*Math.PI/half));
+        const n=vNorm(vLerp(na,nb,u));
+        const p=vAdd(vLerp(a,b,u),vScale(n,.15*(1-web)*4*u*(1-u)));
+        p[2]+=.28*web*4*u*(1-u);
+        return mb.vert(p,n,skin,skinMat);
+      });
+      join(mb,prev,row);
+      prev=row;
+    }
+    join(mb,prev,thumb);
+  }
 
-    // Thenar eminence (fleshy thumb muscle mound smoothly bridging wrist to thumb CMC!)
-    mb.addEllipsoid(toWorld([-1.28, -0.10, 1.32]), 0.96, 0.56, 1.24, 12, 8, skinCol, skinMat);
-    // Hypothenar cushion (soft outer pinky edge pad firmly rooting finger 5 into palm!)
-    mb.addEllipsoid(toWorld([ 1.24, -0.08, 1.08]), 0.78, 0.48, 1.28, 10, 8, skinCol, skinMat);
-
-    // Tailored Crisp White Shirt Cuff + Dark Espresso Pianist Suit Sleeve + Oval Pearl Button!
-    const wristBack = toWorld([-0.08, -0.38, 2.40]);
-    const cuffEnd   = toWorld([-0.14, -0.45, 3.05]);
-    const sleeveMid = toWorld([-0.26, -0.60, 4.45]);
-    const sleeveEnd = toWorld([-0.40, -0.80, 6.20]);
-
+  function buildHandMesh(mb,hand,skin,ghost,glow) {
+    const {world,side,pose,fingers}=hand;
+    const active=fingers.filter((_,i)=>pose.fingers[i].active);
+    if(active.length) {
+      const mean=vScale(active.reduce((a,f)=>vAdd(a,f.tip),[0,0,0]),1/active.length);
+      glow[0]=mean[0];glow[1]=0;glow[2]=mean[2];
+    }
+    const roots=fingers.map((_,i)=>fingerMesh(mb,hand,i,skin,ghost));
+    palmMesh(mb,hand,roots.slice(1),roots[0],skin);
+    const sleeve=ghost ? (side<0 ? [.12,.32,.56] : [.26,.18,.54]) : [.16,.105,.085];
+    const cloth=()=>[.92,0,0];
     mb.addTube([
-      { p: wristBack, rx: 1.56, ry: 0.70 },
-      { p: cuffEnd,   rx: 1.62, ry: 0.74 }
-    ], 14, () => cuffCol, () => cuffMat, true, true);
-
+      {p:world(.25,-.27,3.72),rx:1.46,ry:.76},
+      {p:world(.38,-.33,4.30),rx:1.52,ry:.80}
+    ],20,()=>[.96,.95,.93],cloth);
     mb.addTube([
-      { p: vLerp(wristBack, cuffEnd, 0.88), rx: 1.72, ry: 0.82 },
-      { p: sleeveMid, rx: 1.92, ry: 0.96 },
-      { p: sleeveEnd, rx: 2.15, ry: 1.12 }
-    ], 14, () => sleeveCol, () => sleeveMat, true, true);
-
-    // Pearl oval cufflink button on outer sleeve edge!
-    if (!ghost) {
-      const btnPos = toWorld([1.68, -0.36, 3.55]);
-      mb.addEllipsoid(btnPos, 0.14, 0.18, 0.24, 8, 6, [0.97, 0.95, 0.92], [0.22, 0.1, 0.0]);
-    }
-
-    return solvedFingers;
+      {p:world(.35,-.34,4.23),rx:1.67,ry:.9},
+      {p:world(.70,-.45,6.3),rx:1.79,ry:1},
+      {p:world(2.4,-.9,18),rx:2.12,ry:1.22}
+    ],20,()=>sleeve,cloth);
   }
 
   // Main render entry called from Pianora-app.js paint()
@@ -604,23 +543,40 @@ const PianoraHand3D = (() => {
     const ctx2d = overlayCanvas.getContext('2d');
     const w = stage.w, h = stage.h;
 
-    // Fallback to illustrated 2D mode when requested ('illustrated' | 'dots') or WebGL unavailable
-    if (style === 'illustrated' || style === 'dots') {
-      hideGL();
-      if (handsOn.L && poseL) drawHand(ctx2d, poseL, stage.unit, stage.keyH, h, numbered, { handStyle: style === 'dots' ? 'dots' : 'natural' });
-      if (handsOn.R && poseR) drawHand(ctx2d, poseR, stage.unit, stage.keyH, h, numbered, { handStyle: style === 'dots' ? 'dots' : 'natural' });
-      return;
+    const [left,right] = solveHands(handsOn.L && poseL,handsOn.R && poseR);
+    const hands = [left,right].filter(Boolean);
+    function drawCues() {
+      for (const hand of hands) {
+        for (const note of hand.pose.cues) {
+          const x=note.x*stage.unit, y=stage.keyH*.14;
+          const r=clamp(stage.unit*.31,5,11);
+          ctx2d.save();
+          ctx2d.fillStyle=hand.side<0?'#0996e6':'#794af2';
+          ctx2d.strokeStyle='#fff';
+          ctx2d.lineWidth=1.5;
+          ctx2d.beginPath();ctx2d.arc(x,y,r,0,2*Math.PI);ctx2d.fill();ctx2d.stroke();
+          if (numbered || style==='dots') {
+            ctx2d.fillStyle='#fff';
+            ctx2d.font='700 '+r*1.3+'px Inter,sans-serif';
+            ctx2d.textAlign='center';ctx2d.textBaseline='middle';
+            ctx2d.fillText(String(note.f),x,y);
+          }
+          ctx2d.restore();
+        }
+      }
     }
-
-    const gl = initGL(overlayCanvas);
+    const gl = style==='illustrated' || style==='dots' ? null : initGL(overlayCanvas);
     if (!gl) {
-      if (handsOn.L && poseL) drawHand(ctx2d, poseL, stage.unit, stage.keyH, h, numbered, styleOpts);
-      if (handsOn.R && poseR) drawHand(ctx2d, poseR, stage.unit, stage.keyH, h, numbered, styleOpts);
+      hideGL();
+      for (const rig of hands)
+        drawHand(ctx2d,rig.pose,stage.unit,stage.keyH,h,numbered,{...styleOpts,rig});
+      drawCues();
       return;
     }
 
     glCanvas.style.display = 'block';
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    glCanvas.style.filter = style === 'ghost' ? 'none' : 'drop-shadow(1px 4px 3px #200f244d)';
+    const dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
     const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
     if (glCanvas.width !== pw || glCanvas.height !== ph) {
       glCanvas.width = pw; glCanvas.height = ph;
@@ -629,47 +585,23 @@ const PianoraHand3D = (() => {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const unitCount = w / stage.unit;
-    const midX = unitCount * 0.5;
-    // Elevated ~56° pianist POV camera framing fingers, cuffs, dark suit sleeves, and pearl buttons!
-    const target = [midX, 0.25, 3.05];
-    const camZ = Math.max(15.2, unitCount * 0.78);
-    const camY = Math.max(23.5, unitCount * 1.20);
-    const camPos = [midX, camY, camZ];
-    const dist = Math.hypot(camY - target[1], camZ - target[2]);
-    const aspect = w / Math.max(1, h);
-    const fov = 2 * Math.atan((unitCount * 0.5 / aspect) / dist);
-    const proj = mat4Perspective(fov, aspect, 1.0, 260);
-    const view = mat4LookAt(camPos, target, [0, 1, 0]);
-    const vp = mat4Mul(proj, view);
-
+    const vp = keyboardView(stage);
     const ghost = style === 'ghost';
     const mb = new MeshBuilder();
-    const nowSec = performance.now() * 0.001;
-    const glowL = [-999, -999, -999], glowR = [-999, -999, -999];
-    const warmSkin = [0.87, 0.64, 0.49]; // realistic luminous warm skin tone
-
-    const still = !!styleOpts.still;
-    let sfL = null, sfR = null;
-    if (handsOn.L && poseL) {
-      const col = ghost ? [0.28, 0.72, 0.96] : warmSkin;
-      sfL = buildHandMesh(mb, poseL, unitCount, col, ghost, true, nowSec, glowL, still);
-    }
-    if (handsOn.R && poseR) {
-      const col = ghost ? [0.62, 0.46, 0.98] : warmSkin;
-      sfR = buildHandMesh(mb, poseR, unitCount, col, ghost, false, nowSec, glowR, still);
-    }
+    const glowL = [-99,-99,-99], glowR = [-99,-99,-99];
+    const warmSkin = [.84,.57,.43];
+    if (left) buildHandMesh(mb,left,ghost ? [.28,.72,.96] : warmSkin,ghost,glowL);
+    if (right) buildHandMesh(mb,right,ghost ? [.62,.46,.98] : warmSkin,ghost,glowR);
 
     if (!mb.idx.length) return;
 
     gl.useProgram(glProg);
     gl.uniformMatrix4fv(locs.uVP, false, vp);
-    gl.uniform3fv(locs.uCamPos, camPos);
     gl.uniform3fv(locs.uGlowPosL, glowL);
     gl.uniform3fv(locs.uGlowColL, [0.29, 0.78, 1.0]);
     gl.uniform3fv(locs.uGlowPosR, glowR);
     gl.uniform3fv(locs.uGlowColR, [0.68, 0.53, 1.0]);
-    gl.uniform1f(locs.uAlpha, ghost ? 0.58 : 0.98);
+    gl.uniform1f(locs.uAlpha, ghost ? 0.58 : 1);
 
     const bind = (loc, buf, arr, size) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -686,12 +618,13 @@ const PianoraHand3D = (() => {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(mb.idx), gl.DYNAMIC_DRAW);
     gl.drawElements(gl.TRIANGLES, mb.idx.length, gl.UNSIGNED_SHORT, 0);
 
+    drawCues();
     // Draw razor-sharp 2D finger badges projected right onto each 3D PIP knuckle!
     if (numbered) {
       const drawBadges = (sf, pose) => {
         const isL = pose.hand === 'L';
         sf.forEach((ik, i) => {
-          const p3 = vLerp(ik.mcp, ik.pip, 0.65);
+          const p3 = i ? vLerp(ik.mcp, ik.pip, .79) : vLerp(ik.pip, ik.dip, .42);
           const sc = projectPoint(vp, [p3[0], p3[1] + 0.34, p3[2]], w, h);
           const active = pose.fingers[i].active;
           const r = clamp(stage.unit * (active ? 0.34 : 0.24), 6.2, active ? 11.5 : 8.8);
@@ -714,10 +647,10 @@ const PianoraHand3D = (() => {
       };
       // Ensure overlay canvas stays cleanly above WebGL canvas for crisp badges!
       overlayCanvas.style.zIndex = '4';
-      if (sfL) drawBadges(sfL, poseL);
-      if (sfR) drawBadges(sfR, poseR);
+      if (left) drawBadges(left.fingers, poseL);
+      if (right) drawBadges(right.fingers, poseR);
     }
   }
 
-  return { render, hide: hideGL };
+  return { render, hide: hideGL, solveHands };
 })();

@@ -711,66 +711,139 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const ease=t=>t*t*(3-2*t);
 function keyPos(m,lo){return whiteIndex(m)-whiteIndex(lo)+(isBlack(m)?1:.5)}
-function fingerPos(hand,f){return (f-3)*(hand==='R'?1:-1)}
+// Signed offsets from the palm, from thumb to little finger. Use the same
+// local frame for both hands. Solve the bounds once per chord so interpolating
+// between two feasible poses cannot invert the order of the fingers.
+const fingerRest=[-2.42,-1.26,-.24,.76,1.76];
+const fingerLimits=[[-3.96,-1.12],[-2.78,.04],[-1.60,.76],[-.60,1.76],[.49,3.12]];
 
-// Enhanced pose frames with wrist tilt, forearm angle, black-key depth, and thumb-crossing metadata
+function fitFingers(points,side,crossing){
+ const fingers=fingerRest.map((rest,i)=>{
+  const note=points.find(n=>n.f===i+1);
+  return {rest,active:!!note,key:note?.x,black:!!note?.black};
+ });
+ const pins=fingers.flatMap((f,i)=>f.active?[i]:[]);
+ const offset=i=>fingers[i].key*side;
+ // Preserve the largest playable subset of conflicting imported fingerings.
+ // Any remaining notes keep their original key as a visual cue.
+ let best=[],center=0;
+ for(let mask=(1<<pins.length)-1;mask>0;mask--){
+  const ids=pins.filter((_,j)=>mask&(1<<j));
+  if(ids.length<=best.length)continue;
+  let lo=-Infinity,hi=Infinity,total=0;
+  for(let j=0;j<ids.length;j++){
+   const i=ids[j],prev=ids[j-1];
+   if(j && offset(i)-offset(prev)<(i-prev)*.5){hi=-Infinity;lo=Infinity;break}
+   lo=Math.max(lo,offset(i)-fingerLimits[i][1]);
+   hi=Math.min(hi,offset(i)-fingerLimits[i][0]);
+   total+=offset(i)-fingerRest[i];
+  }
+  if(lo>hi)continue;
+  best=ids;
+  center=clamp(total/ids.length-(crossing===1 ? .72 : 0),lo,hi);
+  if(best.length===pins.length)break;
+ }
+ const first=best[0],last=best.at(-1);
+ const spread=first===last?1:clamp((offset(last)-offset(first))/(last-first),.83,1.68);
+ const local=fingers.map((f,i)=>best.includes(i)?offset(i)-center:clamp(f.rest*spread,...fingerLimits[i]));
+ // Fill each run of resting fingers between its fixed neighbours.
+ for(let i=0;i<5;i++){
+  if(best.includes(i))continue;
+  const right=best.find(j=>j>i);
+  let gap=i===1 ? .85 : .76;
+  if(i && right!==undefined)gap=Math.min(gap,(local[right]-local[i-1])/(right-i+1));
+  const min=i?Math.max(fingerLimits[i][0],local[i-1]+gap):fingerLimits[i][0];
+  const max=right===undefined?fingerLimits[i][1]:Math.min(fingerLimits[i][1],local[right]-.5*(right-i));
+  local[i]=clamp(local[i],min,max);
+ }
+ fingers.forEach((f,i)=>{
+  f.x=side*(center+local[i]);
+  f.reached=best.includes(i);
+ });
+ const cues=points.filter(n=>!best.includes(n.f-1)||fingers[n.f-1].key!==n.x);
+ return {fingers,center:side*center,span:spread,cues};
+}
+
 function poseFrames(p,hand,lo){
  const events=p.groups.filter(g=>g.hand===hand&&g.notes.length).sort((a,b)=>a.t-b.t);
- return events.map((g,i)=>{
-  const points=g.notes.map(n=>({f:n.f||3,x:keyPos(n.m,lo),black:isBlack(n.m),m:n.m})).sort((a,b)=>a.f-b.f);
-  const first=points[0],last=points.at(-1);
-  let span=1;
-  if(last.f!==first.f)span=clamp(Math.abs(last.x-first.x)/(last.f-first.f),.75,1.72);
-  const center=points.reduce((s,q)=>s+q.x-fingerPos(hand,q.f)*span,0)/points.length;
-  const direction=hand==='R'?1:-1;
-  const blackRatio=points.filter(q=>q.black).length/points.length;
-  const handDepth=blackRatio>.45?.18:blackRatio>0?.08:0;
-  // Detect thumb-under / finger-over crossing relative to previous event
+ const direction=hand==='R'?1:-1;
+ const frames=events.map((g,i)=>{
+  const points=g.notes.map(n=>({f:n.f>=1&&n.f<=5?n.f:3,x:keyPos(n.m,lo),black:isBlack(n.m),m:n.m}));
   let crossing=0;
-  if(i>0){
-   const prevPts=events[i-1].notes;
-   if(prevPts.length===1&&points.length===1){
-    const dm=(points[0].m-prevPts[0].m)*direction;
-    const df=points[0].f-(prevPts[0].f||3);
-    if(dm>0&&df<0&&points[0].f===1)crossing=1; // thumb tucked under!
-    else if(dm<0&&df>0&&(prevPts[0].f||3)===1)crossing=-1; // finger crossing over thumb!
+  const prev=events[i-1]?.notes;
+  if(prev?.length===1&&points.length===1){
+   const dm=(points[0].m-prev[0].m)*direction;
+   const df=points[0].f-(prev[0].f||3);
+   if(dm>0&&df<0&&points[0].f===1)crossing=1;
+   else if(dm<0&&df>0&&prev[0].f===1)crossing=-1;
+  }
+  const {center,span,fingers,cues}=fitFingers(points,direction,crossing);
+  const handDepth=fingers[0].black ? 1 : points.some(q=>q.black) ? .66 : 0;
+  const wristTilt=clamp((points.reduce((s,q)=>s+q.x,0)/points.length-center)*.08,-.28,.28)*direction;
+  return {start:g.t,end:g.t+(g.realD??g.d),center,span,fingers,cues,hand,handDepth,crossing,wristTilt};
+ });
+ // Keep one hand position for short arpeggios and repeated octaves. Look
+ // ahead only while each finger has one key and the whole shape is playable.
+ for(let start=0;start<frames.length;){
+  const first=frames[start];
+  const notes=new Map();
+  let end=start,shape;
+  while(end<frames.length && frames[end].start-first.start<=2){
+   const frame=frames[end];
+   if(frame.crossing || frame.cues.length || events[end].notes.length!==1)break;
+   if(end>start && frame.start>frames[end-1].end+.15)break;
+   const i=frame.fingers.findIndex(f=>f.active);
+   const {key,black}=frame.fingers[i];
+   if(notes.has(i) && notes.get(i).x!==key)break;
+   if(!notes.has(i)){
+    notes.set(i,{f:i+1,x:key,black});
+    const candidate=fitFingers([...notes.values()],direction,0);
+    if(candidate.cues.length)break;
+    shape=candidate;
+   }
+   end++;
+  }
+  if(end-start>1 && shape.span>1.18){
+   for(let k=start;k<end;k++){
+    const frame=frames[k];
+    frame.center=shape.center;
+    frame.span=shape.span;
+    frame.fingers.forEach((f,i)=>{f.x=shape.fingers[i].x});
    }
   }
-  const wristTilt=clamp((points.reduce((s,q)=>s+q.x,0)/points.length-center)*.08,-.28,.28)*direction;
-  const fingers=Array.from({length:5},(_,j)=>{
-   const a=points.find(n=>n.f===j+1);
-   const neutral=center+direction*((j-2)*span+[-.22,-.04,0,0,.07][j]);
-   return {x:a?a.x:neutral,black:a?.black,active:!!a};
-  });
-  for(let j=1;j<5;j++)if(!fingers[j].active)fingers[j].x=direction*Math.max(direction*fingers[j].x,direction*fingers[j-1].x+.7);
-  for(let j=3;j>=0;j--)if(!fingers[j].active)fingers[j].x=direction*Math.min(direction*fingers[j].x,direction*fingers[j+1].x-.7);
-  return {start:g.t,end:g.t+(g.realD??g.d),center,span,fingers,hand,handDepth,crossing,wristTilt};
- });
+  start=Math.max(start+1,end);
+ }
+ return frames;
 }
+
 function poseAt(frames,t,speed,still){
  if(!frames.length)return null;
  let i=0;while(i<frames.length-1&&frames[i+1].start<=t+.0001)i++;
- const cur=frames[i],next=frames[i+1]||cur,prev=frames[i-1]||cur;
- const trans=Math.min(.32*speed,(next.start-cur.start)*.48);
+ const cur=frames[i],next=frames[i+1]||cur;
+ const travel=Math.abs(next.center-cur.center);
+ const trans=Math.min((.10+Math.min(travel*.045,.22))*speed,(next.start-cur.start)*.48);
  const q=trans<=0?0:ease(clamp(1-(next.start-t)/trans,0,1));
- const early=t<cur.start;
- const active=!early&&t<cur.end;
- const near=still?1:clamp((t-cur.start)/(.055*speed),0,1);
- const phase=active?(still?1:(.46+.54*near)*(1-.92*ease(clamp((t-cur.end+.1*speed)/(.1*speed),0,1)))):0;
+ const active=t>=cur.start&&t<cur.end;
  const center=mix(cur.center,next.center,q);
- const handDepth=mix(cur.handDepth||0,next.handDepth||0,q);
- const wristTilt=mix(cur.wristTilt||0,next.wristTilt||0,q);
- // Smooth thumb-tuck pulse around crossing events
- const tuck=cur.crossing===1?(1-ease(clamp((t-cur.start)/(.22*speed),0,1))):next.crossing===1?q:0;
- const liftOver=cur.crossing===-1?(1-ease(clamp((t-cur.start)/(.22*speed),0,1))):next.crossing===-1?q:0;
- const fingers=cur.fingers.map((v,j)=>{
-  const other=next.fingers[j],last=prev.fingers[j];
-  const on=v.active&&active;
-  const u=on&&Math.abs(other.x-v.x)>.01?Math.pow(q,4):q;
-  const move=near<1&&last.active?mix(last.x,v.x,.62+near*.38):v.x;
-  return {x:mix(on?v.x:move,other.x,u),black:mix(+!!v.black,+!!other.black,u),active:on,press:v.active?phase:0};
+ const handDepth=mix(cur.handDepth,next.handDepth,q);
+ const wristTilt=mix(cur.wristTilt,next.wristTilt,q);
+ const pulse=4*q*(1-q);
+ const tuck=next.crossing===1?pulse:0;
+ const liftOver=next.crossing===-1?pulse:0;
+ const fingers=cur.fingers.map((f,j)=>{
+  const other=next.fingers[j];
+  const motion=clamp(Math.abs(other.x-f.x)+Number(f.black!==other.black),0,1);
+  const moving=motion>.001 || f.reached!==other.reached;
+  const release=Math.min(cur.end,moving?next.start-trans:Infinity);
+  const duration=Math.max(.001,release-cur.start);
+  const attack=ease(clamp((t-cur.start)/Math.min(.052*speed,duration*.35),0,1));
+  const decay=ease(clamp((release-t)/Math.min(.072*speed,duration*.4),0,1));
+  const on=f.active&&active&&t<release;
+  return {x:mix(f.x,other.x,q),black:mix(+f.black,+other.black,q),active:on&&f.reached,lift:pulse*motion,
+   pin:mix(+f.reached,+other.reached,q),
+   press:on&&f.reached?(still?1:attack*decay):0};
  });
- return {hand:cur.hand,center,fingers,handDepth,wristTilt,tuck,liftOver,span:mix(cur.span||1,next.span||1,q)};
+ return {hand:cur.hand,center,fingers,cues:active?cur.cues:[],handDepth,wristTilt,tuck,liftOver,span:mix(cur.span,next.span,q)};
 }
 function fitCanvas(canvas,w,h){
  const ratio=Math.min(2,window.devicePixelRatio||1);

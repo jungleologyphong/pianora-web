@@ -10,7 +10,7 @@
   - *Kawai Upright KW · FreePats* (CC0 1.0)
   - *Kawai Grand · VCSL Player POV* (CC0 1.0, Versilian Studios)
   - Hỗ trợ mẫu riêng (`.wav/.mp3/.flac/.ogg`) và đàn USB MIDI (`Yamaha CLP-545`/Kawai/GM)
-- **Mô phỏng bàn tay WebGL 3D/4D thời gian thực**: khung xương 21 khớp cứng bảo toàn chiều dài xương (Analytical 2-Bone IK), shader da tán xạ dưới bề mặt (SSS), ánh sáng phản xạ từ phím phát sáng, quán tính 4D, kèm chế độ *Minh họa*, *3D Trong suốt*, *Chỉ chấm ngón*
+- **Mô phỏng bàn tay piano 3D** với chiều dài từng đốt cố định, góc gập liên kết và động tác chuẩn bị cho các nốt tiếp theo. Khi thế bấm vượt tầm tay hoặc số ngón mâu thuẫn, dấu tròn trên phím chỉ nốt chưa thể chạm tới. Có các chế độ *Minh họa*, *3D Trong suốt* và *Chỉ chấm ngón*.
 - **Khắc nốt chuẩn & thanh nốt rơi dài rõ** (`1×` / `1,6×` / `2,1×` / `2,6×` tùy chỉnh)
 - **Nhập sheet nhạc & tự chuyển thành bài luyện tập**: `.musicxml / .xml`, `.mxl` (MuseScore nén), `.mid / .midi` (lượng tử hóa thông minh 1/32 + liên ba, đọc pedal `CC64`, khóa biểu `FF 59`), `.abc` (tệp hoặc dán văn bản), và xem trước `.pdf`/ảnh sheet. Tự phân tay, gợi ý ngón DP, nhận diện hợp âm, đánh dấu ô khó và sinh **Kế hoạch tập** từng bước.
 
@@ -19,6 +19,7 @@ Nhấp đúp `Pianora.html` để mở trực tiếp trong Chrome, Edge, Firefox
 
 ## Build bản web (PWA + GitHub Pages)
 ```bash
+npm test           # Kiểm tra tư thế và chuyển động bàn tay
 npm run build      # Xuất bản web hoàn chỉnh ra thư mục dist/
 npm run preview    # Chạy thử tại http://localhost:8765
 ```
