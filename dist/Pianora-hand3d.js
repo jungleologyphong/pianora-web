@@ -3,13 +3,14 @@
 const PianoraHand3D = (() => {
   // World units are white key widths. X runs along the keys, Y points up,
   // Z towards the pianist. An orthographic view keeps every key centre fixed.
-  function keyboardView({w, h, unit, keyH}) {
+  function keyboardView({w, h, unit, keyH}, cameraAngle = 'artist') {
+    const tilt = cameraAngle === 'top' ? 0.04 : cameraAngle === 'side' ? 0.36 : 0.16;
     const scale = Math.min(unit * .96, keyH / 6.15);
     const offset = (keyH - 6.15 * scale) * .45 + .24 * scale;
     return new Float32Array([
       2 * unit / w, 0, 0, 0,
-      0, .16 * 2 * scale / h, -1 / 32, 0,
-      0, -2 * scale / h, -.16 / 32, 0,
+      0, tilt * 2 * scale / h, -1 / 32, 0,
+      0, -2 * scale / h, -tilt / 32, 0,
       -1, 1 - 2 * offset / h, 0, 1
     ]);
   }
@@ -585,7 +586,7 @@ const PianoraHand3D = (() => {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const vp = keyboardView(stage);
+    const vp = keyboardView(stage, styleOpts.cameraAngle || 'artist');
     const ghost = style === 'ghost';
     const mb = new MeshBuilder();
     const glowL = [-99,-99,-99], glowR = [-99,-99,-99];

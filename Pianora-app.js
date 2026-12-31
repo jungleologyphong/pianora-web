@@ -37,6 +37,8 @@ const paths={
  edit:'<path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1Z"/>',
  bar:'<path d="M4 4v16m16-16v16M4 8h16M4 16h16"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.1"/>',
+ sun:'<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"/>',
+ moon:'<path d="M20.5 14.3A8.5 8.5 0 1 1 9.7 3.5a7 7 0 0 0 10.8 10.8Z"/>',
  left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>'
 };
 const icon=(id,size=20,fill=false)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="'+(fill?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+paths[id]+'</svg>';
@@ -45,9 +47,16 @@ const cover=(i,cls='')=>'<div class="cover '+(i>=16?'encore ':'')+cls+'" style="
 const badge=l=>'<span class="level l'+l+'"><i><b></b><b></b><b></b></i>'+levels[l]+'</span>';
 const timeStr=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const escapeHtml=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const defaultState={saved:[],done:[],drills:{},last:'joy',name:'Người học piano',secs:0,labels:'vn',fall:true,hands:true,handStyle:'3d',handAlpha:.96,noteScale:1.6,fingers:true,volume:.78,rate:1,showC:true,scoreZoom:1,hotspots:true};
+const defaultState={saved:[],done:[],drills:{},last:'joy',name:'Người học piano',secs:0,labels:'vn',fall:true,hands:true,handStyle:'3d',cameraAngle:'artist',handAlpha:.96,noteScale:1.6,fingers:true,volume:.78,rate:1,showC:true,scoreZoom:1,hotspots:true,theme:'',practiceMode:'wait',speedTrainer:false,dailyGoalMin:15,streak:0,lastDay:'',history:{},heat:{},scores:{}};
 let state={...defaultState};
 try{state={...state,...JSON.parse(localStorage.getItem('pianora-v1')||'{}')}}catch{}
+function applyTheme(){
+ const t=state.theme||(window.matchMedia?.('(prefers-color-scheme:dark)').matches?'dark':'light');
+ document.documentElement.dataset.theme=t;
+ document.querySelector('meta[name=theme-color]')?.setAttribute('content',t==='dark'?'#121322':'#f7f7fc');
+ return t;
+}
+applyTheme();
 function save(){try{localStorage.setItem('pianora-v1',JSON.stringify(state))}catch{}}
 const heart=(p,cls='')=>'<button class="icon heart '+cls+(state.saved.includes(p.id)?' saved':'')+'" title="'+(state.saved.includes(p.id)?'Bỏ yêu thích':'Thêm vào yêu thích')+'" aria-label="Yêu thích '+p.title+'" aria-pressed="'+state.saved.includes(p.id)+'" data-act="save" data-id="'+p.id+'">'+icon('heart',22,state.saved.includes(p.id))+'</button>';
 const sw=on=>'<i class="switch '+(on?'on':'')+'"></i>';
@@ -60,8 +69,8 @@ function toggleSaved(id){
  $$('button.heart[data-id="'+id+'"]').forEach(el=>{el.classList.toggle('saved',!was);el.setAttribute('aria-pressed',!was);el.title=was?'Thêm vào yêu thích':'Bỏ yêu thích';el.innerHTML=icon('heart',22,!was)});
  if(view==='yeu-thich')listCards();toast(was?'Đã bỏ khỏi mục yêu thích':'Đã thêm vào mục yêu thích');
 }
-const routes=[['phong-tap','piano','Phòng tập'],['bai-hoc','book','Bài học'],['thu-vien','library','Thư viện'],['yeu-thich','heart','Yêu thích']];
-let view='',p=byId[state.last]||library[0],practice=null,beat=0,playing=false,full=false,metronome=false;
+const routes=[['phong-tap','piano','Phòng tập'],['bai-hoc','book','Bài học'],['thu-vien','library','Thư viện'],['luyen-tap','music','Luyện tập'],['yeu-thich','heart','Yêu thích']];
+let view='',p=byId[state.last]||library[0],practice=null,beat=0,playing=false,full=false,metronome=false,editMode=false;
 let activeHands={L:true,R:true},loop=null,anchor=0,fromBeat=0,nextScheduled=0,timer=0,raf=0,layout,selectedLevel=-1,search='',genre='all',lessonLevel=0,lessonTab='curriculum',exerciseCat='all';
 const held=new Map();
 let stage=null,scoreDOM=null,resizeObserver,autoplay=false;
@@ -69,7 +78,7 @@ audio.setLevel(state.volume);
 function nav(){
  $('#header').innerHTML='<div class="wrap top"><a href="#phong-tap" class="brand"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgNDQgNDQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJhIiB4Mj0iLjgyIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzliNzJmZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzYzMzZkYiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IGZpbGw9InVybCgjYSkiIHdpZHRoPSI0NCIgaGVpZ2h0PSI0NCIgcng9IjEzIi8+PGcgZmlsbD0iI2ZmZiI+PHBhdGggZD0iTTggMTdxMC0yLjIgMi0zbDUtMS45VjMycTAgMi0yIDJoLTNxLTIgMC0yLTJaIi8+PHBhdGggZD0iTTE4LjUgMTEgMjUuNSA4LjVWMzJxMCAyLTIgMmgtM3EtMiAwLTItMloiLz48cGF0aCBkPSJNMjkgNy41IDMyIDYuNXE0LTEuMyA0IDN2MjIuNXEwIDItMiAyaC0zcS0yIDAtMi0yWiIvPjwvZz48ZyBmaWxsPSIjNzg0OWViIj48cmVjdCB4PSIxMy4xIiB5PSI5IiB3aWR0aD0iNy4xIiBoZWlnaHQ9IjE1LjUiIHJ4PSIxLjYiLz48cmVjdCB4PSIyMy44IiB5PSI2LjMiIHdpZHRoPSI3IiBoZWlnaHQ9IjE1LjUiIHJ4PSIxLjYiLz48L2c+PHBhdGggZD0iTTcgMTUuNCAzNyA0LjkiIHN0cm9rZT0iIzg3NTlmMSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+Cg==" width="39" height="39" alt="">Pianora</a><nav>'+
  routes.map(([r,ic,title])=>'<a '+(r===view?'aria-current="page"':'')+' href="#'+r+'">'+icon(ic,20)+'<span>'+title+'</span></a>').join('')+
- '</nav><div class="top-right">'+(window.pianoraPackage?'<button class="saveLocal btn" data-act="install" title="Lưu dự án vào máy" aria-label="Lưu dự án vào máy">'+icon('download',17)+'<span>Lưu dự án</span></button>':'')+btn('help','Hướng dẫn sử dụng',23)+'<span class="sep"></span><button data-act="profile" class="profile" aria-label="Hồ sơ học tập"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgODAgODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjgwIiBoZWlnaHQ9IjgwIiByeD0iNDAiIGZpbGw9IiNlMGQ5ZmYiLz48Y2lyY2xlIGN4PSI0NSIgY3k9IjE2IiByPSIxNCIgZmlsbD0iIzM4MjU0NyIvPjxwYXRoIGQ9Ik0xNCA1MEM4IDcgNjEgMCA2NSAzNmMxIDEwIDUgMTggNyAyOEwxNyA2OFoiIGZpbGw9IiMzODI1NDciLz48cGF0aCBkPSJNOSA4M3E1LTIxIDI2LTIzaDEzcTIyIDIgMjQgMjMiIGZpbGw9IiM3YzViZWQiLz48cGF0aCBkPSJNMzQgNTB2MTNxNiA5IDEzIDBWNTAiIGZpbGw9IiNkYjgxNWMiLz48cGF0aCBkPSJNMjEgMzZxMC0xOCAxOC0xOHQyMCAyMHY3Yy0yIDIzLTMzIDIzLTM3IDJaIiBmaWxsPSIjZmZjYTk2Ii8+PHBhdGggZD0iTTE5IDQzcTUtMTMgMTUtMTQgNy0xIDktNmMxIDggMTMgOSAxNyAxOGwxLTEwLTUtMTEtMTEtNUgzMkwxOSAyNVoiIGZpbGw9IiMzODI1NDciLz48ZyBzdHJva2U9IiMzMzI1M2QiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIzIj48cGF0aCBkPSJNMzEgNDF2Mm0xNy0ydjIiLz48L2c+PHBhdGggZD0iTTM2IDUxcTQgNCA4IDAiIHN0cm9rZT0iIzlhNDk0MiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utd2lkdGg9IjIiLz48ZyBmaWxsPSIjZmY5YTdjIj48ZWxsaXBzZSBjeD0iMjgiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48ZWxsaXBzZSBjeD0iNTIiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48L2c+PHBhdGggZD0iTTE0IDQwQzEzIDIgNjYgMiA2NiA0MCIgc3Ryb2tlPSIjYWU4NWZmIiBzdHJva2Utd2lkdGg9IjQiLz48ZyBmaWxsPSIjODM1OWRkIiBzdHJva2U9IiNlZWUzZmYiIHN0cm9rZS13aWR0aD0iMi4yIj48cmVjdCB4PSIxMCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48cmVjdCB4PSI1OCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48L2c+PC9zdmc+Cg==" alt="" width="38" height="38">'+icon('down',15)+'</button></div></div>';
+ '</nav><div class="top-right">'+(window.pianoraPackage?'<button class="saveLocal btn" data-act="install" title="Lưu dự án vào máy" aria-label="Lưu dự án vào máy">'+icon('download',17)+'<span>Lưu dự án</span></button>':'')+btn(document.documentElement.dataset.theme==='dark'?'sun':'moon',document.documentElement.dataset.theme==='dark'?'Chế độ sáng':'Chế độ tối',20,'themeToggle','toggleTheme')+btn('help','Hướng dẫn sử dụng',23)+'<span class="sep"></span><button data-act="profile" class="profile" aria-label="Hồ sơ học tập"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgODAgODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjgwIiBoZWlnaHQ9IjgwIiByeD0iNDAiIGZpbGw9IiNlMGQ5ZmYiLz48Y2lyY2xlIGN4PSI0NSIgY3k9IjE2IiByPSIxNCIgZmlsbD0iIzM4MjU0NyIvPjxwYXRoIGQ9Ik0xNCA1MEM4IDcgNjEgMCA2NSAzNmMxIDEwIDUgMTggNyAyOEwxNyA2OFoiIGZpbGw9IiMzODI1NDciLz48cGF0aCBkPSJNOSA4M3E1LTIxIDI2LTIzaDEzcTIyIDIgMjQgMjMiIGZpbGw9IiM3YzViZWQiLz48cGF0aCBkPSJNMzQgNTB2MTNxNiA5IDEzIDBWNTAiIGZpbGw9IiNkYjgxNWMiLz48cGF0aCBkPSJNMjEgMzZxMC0xOCAxOC0xOHQyMCAyMHY3Yy0yIDIzLTMzIDIzLTM3IDJaIiBmaWxsPSIjZmZjYTk2Ii8+PHBhdGggZD0iTTE5IDQzcTUtMTMgMTUtMTQgNy0xIDktNmMxIDggMTMgOSAxNyAxOGwxLTEwLTUtMTEtMTEtNUgzMkwxOSAyNVoiIGZpbGw9IiMzODI1NDciLz48ZyBzdHJva2U9IiMzMzI1M2QiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIzIj48cGF0aCBkPSJNMzEgNDF2Mm0xNy0ydjIiLz48L2c+PHBhdGggZD0iTTM2IDUxcTQgNCA4IDAiIHN0cm9rZT0iIzlhNDk0MiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utd2lkdGg9IjIiLz48ZyBmaWxsPSIjZmY5YTdjIj48ZWxsaXBzZSBjeD0iMjgiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48ZWxsaXBzZSBjeD0iNTIiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48L2c+PHBhdGggZD0iTTE0IDQwQzEzIDIgNjYgMiA2NiA0MCIgc3Ryb2tlPSIjYWU4NWZmIiBzdHJva2Utd2lkdGg9IjQiLz48ZyBmaWxsPSIjODM1OWRkIiBzdHJva2U9IiNlZWUzZmYiIHN0cm9rZS13aWR0aD0iMi4yIj48cmVjdCB4PSIxMCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48cmVjdCB4PSI1OCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48L2c+PC9zdmc+Cg==" alt="" width="38" height="38">'+icon('down',15)+'</button></div></div>';
 }
 function closePop(){overlay.innerHTML=''}
 function go(r){if(location.hash==='#'+r)route();else location.hash=r}
@@ -87,10 +96,11 @@ function route(){
  if(view==='phong-tap'){state.last=p.id;save()}
  nav();window.scrollTo(0,0);main.className='wrap '+(view==='phong-tap'?'room':'section');
  document.title=routes.find(r=>r[0]===view)[2]+' · Pianora';
- if(view==='phong-tap')room();else if(view==='bai-hoc')lessonList();else{selectedLevel=-1;genre='all';search='';catalogue()}
+ if(view==='phong-tap')room();else if(view==='bai-hoc')lessonList();else if(view==='luyen-tap')PianoraLab.render();else{selectedLevel=-1;genre='all';search='';catalogue()}
 }
 function room(){
- beat=0;practice=null;loop=null;playing=false;layout=null;
+ beat=0;practice=null;loop=null;playing=false;layout=null;editMode=false;
+ if(typeof PianoraTools!=='undefined')PianoraTools.applyEdits(p);
  if(typeof PianoraCoach!=='undefined'&&!p.plan){
   if(!p.chords?.length){const f=p.fifths!==undefined?p.fifths:keyFifths(p.key);p.chords=PianoraCoach.detectChords(p.notes,p.bars,p.meter,f)}
   p.plan=PianoraCoach.analyzePiece(p);
@@ -101,6 +111,7 @@ function room(){
  <div class="track">${cover(p.cover)}<div class="track-name"><div class="track-title"><h1>${escapeHtml(p.title)}</h1>${heart(p)}</div>
  <div class="meta"><span>${escapeHtml(composer)}</span><i></i>${badge(p.level)}${p.key&&p.key!=='Piano'?'<span class="keyPill">'+escapeHtml(p.key)+'</span>':''}</div></div></div>
  <div class="room-actions">${p.lesson||p.exercise?'<button class="btn lessonBtn" data-act="guide" data-id="'+p.id+'">'+icon('book',19)+'Hướng dẫn</button>':''}
+ <button class="btn editToggle" data-act="toggleEdit" title="Bấm vào nốt trên khuông để sửa số ngón, tay, staccato, pedal, ghi chú">${icon('edit',17)}Sửa nốt</button>
  <button class="btn planBtn" data-act="plan" data-id="${p.id}">${icon('bar',18)}Kế hoạch tập</button>
  <button class="btn" data-act="sheet" data-id="${p.id}">${icon('sheet',19)}Bản nhạc</button>
  <button class="btn accent" data-act="practice">${icon('target',19)}Tự luyện</button></div>
@@ -122,7 +133,7 @@ function room(){
  <div class="stage">
  <div id="roll"><canvas id="falling"></canvas>
  <div class="hands-select"><button class="glass left" data-act="L" aria-pressed="${activeHands.L}" ${activeHands.L?'':'disabled'}><i></i>Tay trái</button><button class="glass right" data-act="R" aria-pressed="${activeHands.R}" ${activeHands.R?'':'disabled'}><i></i>Tay phải</button></div>
- <div class="stage-right"><button class="glass pedal-toggle ${pianoOutput.getSustain?.()?'on':''}" data-act="pedal" aria-pressed="${!!pianoOutput.getSustain?.()}" title="Giữ pedal ngân (Sustain)">Ped</button><button class="glass hand-toggle" data-act="hands" aria-pressed="${state.hands}">${icon('hand',17)}<span>Bàn tay</span>${sw(state.hands)}</button></div>
+ <div class="stage-right"><button class="glass recToggle ${typeof PianoraLab!=='undefined'&&PianoraLab.isRecording()?'recActive':''}" data-act="recToggle" title="Ghi lại buổi tập"><i class="recDot"></i>${typeof PianoraLab!=='undefined'&&PianoraLab.isRecording()?'Đang ghi':'Ghi'}</button><button class="glass pedal-toggle ${pianoOutput.getSustain?.()?'on':''}" data-act="pedal" aria-pressed="${!!pianoOutput.getSustain?.()}" title="Giữ pedal ngân (Sustain)">Ped</button><button class="glass hand-toggle" data-act="hands" aria-pressed="${state.hands}">${icon('hand',17)}<span>Bàn tay</span>${sw(state.hands)}</button></div>
  </div>
  <div id="keyboard"><div id="keys" role="group" aria-label="Phím đàn piano"></div><canvas id="handLayer"></canvas></div>
  </div>
@@ -174,8 +185,10 @@ function renderSheet(){
  const zoom=clamp(state.scoreZoom||1,.75,1.45);
  const width=Math.max(375,(w/zoom)*Math.max(.94,234/Math.max(155,el.clientHeight-14))),n=measuresPerRow(p,width),first=Math.floor(Math.min(p.total-.001,beat)/p.meter/n)*n;
  const hs=state.hotspots&&p.plan?.hotspots?p.plan.hotspots:[];
- layout=renderSystem(p,first,n,width,{hands:activeHands,fingers:state.fingers,hotspots:hs});
+ const errorHeat=state.hotspots&&typeof PianoraTools!=='undefined'?PianoraTools.getHeatmapHotspots(p):[];
+ layout=renderSystem(p,first,n,width,{hands:activeHands,fingers:state.fingers,hotspots:hs,errorHeat});
  el.innerHTML=layout.svg;
+ el.classList.toggle('editMode',editMode);
  scoreDOM={bar:$('#activeBar'),needle:$('#needle'),notes:$$('#score .printed-note')};
 }
 function nowNotes(t=beat){return p.notes.filter(n=>activeHands[n.hand]&&n.t<=t+.00001&&n.t+(n.realD??n.d)>t+.00001)}
@@ -221,7 +234,7 @@ function paint(){
   const pL=activeHands.L?poseAt(frames.L,t,bps(),!playing):null;
   const pR=activeHands.R?poseAt(frames.R,t,bps(),!playing):null;
   const hs=state.handStyle==='natural'?'3d':(state.handStyle||'3d');
-  if(typeof PianoraHand3D!=='undefined')PianoraHand3D.render($('#handLayer'),stage,pL,pR,activeHands,state.fingers,{handStyle:hs,handAlpha:state.handAlpha??.96,still:!playing});
+  if(typeof PianoraHand3D!=='undefined')PianoraHand3D.render($('#handLayer'),stage,pL,pR,activeHands,state.fingers,{handStyle:hs,cameraAngle:state.cameraAngle||'artist',handAlpha:state.handAlpha??.96,still:!playing});
   else{
    if(pL)drawHand(hc,pL,unit,keyH,h,state.fingers,{handStyle:hs,handAlpha:state.handAlpha??.96});
    if(pR)drawHand(hc,pR,unit,keyH,h,state.fingers,{handStyle:hs,handAlpha:state.handAlpha??.96});
@@ -281,7 +294,15 @@ function frame(){
  if(!playing)return;
  beat=clockBeat();
  if(beat>=endBeat()){
+  const tempoRun=practice&&practice.mode==='tempo'?practice:null;
   stop();beat=endBeat();
+  if(tempoRun){
+   if(loop){beat=startBeat();tempoRun.hitIds.clear();tempoRun.scored=0;tempoRun.sumMs=0;tempoRun.wrong=0;start();return}
+   const totalExpected=tempoRun.expectedCount||1;
+   const pct=clamp(Math.round(tempoRun.scored/(totalExpected+tempoRun.wrong)*100),0,100);
+   const avgMs=tempoRun.offsets.length?Math.round(tempoRun.offsets.reduce((s,v)=>s+Math.abs(v),0)/tempoRun.offsets.length):0;
+   exitTraining();paint();completeDialog('tempo',tempoRun.scored,tempoRun.wrong,pct,avgMs);return;
+  }
   if(loop){beat=startBeat();start()}else{paint();if(p.lesson)completeDialog(false)}
   return;
  }
@@ -289,7 +310,9 @@ function frame(){
 }
 function stop(){
  if(playing){
-  beat=Math.min(clockBeat(),endBeat());state.secs+=Math.max(0,audio.time()-anchor);save();
+  beat=Math.min(clockBeat(),endBeat());
+  const delta=Math.max(0,audio.time()-anchor);
+  if(typeof PianoraTools!=='undefined')PianoraTools.addPracticeSeconds(delta);else{state.secs+=delta;save()}
  }
  playing=false;clearInterval(timer);cancelAnimationFrame(raf);audio.silence();
  if($('#play')&&view==='phong-tap')syncControls();
@@ -342,7 +365,30 @@ function manualPress(id,m){
  if(held.has(id)||!ensureAudio())return;
  const item={m,voice:audio.strike(m,audio.time(),5.8,.9,true)};
  held.set(id,item);
- if(practice&&!practice.busy){
+ if(typeof PianoraLab!=='undefined')PianoraLab.logNote(m,0.85,m<60?'L':'R');
+ if(practice&&practice.mode==='tempo'){
+  // Play-Along real-time scoring (pitch + millisecond offset against moving clock!)
+  const nowB=playing?clockBeat():beat;
+  const nowSec=secondsAt(p,nowB)/state.rate;
+  let best=null,bestMs=Infinity;
+  for(const n of p.notes){
+   if(!activeHands[n.hand]||n.m!==m||practice.hitIds.has(n.id))continue;
+   if(n.t<startBeat()-.1||n.t>=endBeat()+.1)continue;
+   const dtMs=(nowSec-secondsAt(p,n.t)/state.rate)*1000;
+   if(Math.abs(dtMs)<=260&&Math.abs(dtMs)<Math.abs(bestMs)){best=n;bestMs=dtMs}
+  }
+  if(best){
+   practice.hitIds.add(best.id);practice.offsets.push(bestMs);item.match=true;
+   const absMs=Math.abs(Math.round(bestMs));
+   if(absMs<=90){practice.scored+=1;practice.feedback='Hoàn hảo ±'+absMs+'ms';practice.good=true}
+   else if(absMs<=190){practice.scored+=0.85;practice.feedback='Tốt ('+(bestMs<0?'Sớm ':'Muộn ')+absMs+'ms)';practice.good=true}
+   else{practice.scored+=0.6;practice.feedback=(bestMs<0?'Hơi sớm ':'Hơi muộn ')+absMs+'ms';practice.good=false}
+  }else{
+   item.wrong=true;practice.wrong++;practice.good=false;practice.feedback='Sai nốt / Chệch nhịp';
+   if(typeof PianoraTools!=='undefined')PianoraTools.recordMistake(p.id,nowB);
+  }
+  updateTraining();
+ }else if(practice&&!practice.busy){
   if(practice.need.has(m)){
    item.match=true;practice.seen.add(m);practice.feedback='';
    if(practice.need.size===practice.seen.size){
@@ -353,11 +399,16 @@ function manualPress(id,m){
      if(next!==undefined){beat=next;setupStep();paint()}
      else if(loop){beat=startBeat();resetTraining();paint()}
      else{
-      const total=practice.count,wrong=practice.wrong;beat=endBeat();exitTraining();paint();completeDialog(true,total,wrong);
+      const total=practice.count,wrong=practice.wrong;beat=endBeat();exitTraining();paint();
+      const pct=clamp(Math.round(total/(total+wrong)*100),0,100);
+      completeDialog(true,total,wrong,pct,0);
      }
     },210);
    }
-  }else{item.wrong=true;practice.wrong++;practice.feedback='Thử lại';}
+  }else{
+   item.wrong=true;practice.wrong++;practice.feedback='Thử lại';
+   if(typeof PianoraTools!=='undefined')PianoraTools.recordMistake(p.id,beat);
+  }
   updateTraining();
  }
  paint();
@@ -365,8 +416,10 @@ function manualPress(id,m){
 function manualOff(id){const v=held.get(id);if(!v)return;audio.release(v.voice);held.delete(id);if(view==='phong-tap'&&$('#keyboard'))paint()}
 function endManual(){for(const k of held.keys())manualOff(k)}
 const nextInput=t=>p.notes.find(n=>n.t>=t&&n.t<endBeat()&&activeHands[n.hand])?.t;
-function resetTraining(){
- practice={wrong:0,count:0,start:Date.now()};
+function resetTraining(mode=state.practiceMode||'wait'){
+ const expected=p.notes.filter(n=>activeHands[n.hand]&&n.t>=startBeat()&&n.t<endBeat()).length;
+ practice={mode,wrong:0,count:0,scored:0,expectedCount:expected,hitIds:new Set(),offsets:[],good:true,start:Date.now()};
+ if(mode==='tempo'){beat=startBeat();practice.feedback='Sẵn sàng — đàn đúng theo nhịp!';updateTraining();return}
  const current=beat>=endBeat()||beat<startBeat()?startBeat():beat;
  const head=p.notes.filter(n=>n.t<=current&&n.t>=startBeat()&&activeHands[n.hand]&&n.t+n.d>current).at(-1);
  beat=head?.t??nextInput(current)??nextInput(startBeat())??0;setupStep();
@@ -377,16 +430,27 @@ function setupStep(){
 }
 function updateTraining(){
  if(!practice)return;
- const missing=[...practice.need].filter(m=>!practice.seen.has(m));
  $('#training').hidden=false;
- $('#training').innerHTML='<span class="train-title">'+icon('target',18)+'Tự luyện</span><b class="'+(practice.feedback?'error':'')+'">'+(practice.busy?'Chính xác!':(practice.feedback?practice.feedback+' · ':'')+'Bấm '+missing.map(m=>noteName(m,true,state.labels==='en'?'en':'vn')).join(' + '))+'</b><span class="train-meta">'+practice.count+' lượt đúng</span><button class="link" data-act="leaveTraining">'+icon('close',16)+'Thoát</button>';
+ if(practice.mode==='tempo'){
+  const pct=practice.expectedCount?clamp(Math.round(practice.scored/Math.max(1,practice.hitIds.size+practice.wrong)*100),0,100):0;
+  $('#training').innerHTML='<span class="train-title">'+icon('target',18)+'Theo nhịp'+(state.speedTrainer?' · +5%':'')+'</span><b class="'+(practice.good?'':'error')+'">'+escapeHtml(practice.feedback||'')+'</b><span class="train-meta">'+practice.hitIds.size+'/'+practice.expectedCount+' nốt · '+pct+'%</span><button class="link" data-act="leaveTraining">'+icon('close',16)+'Thoát</button>';
+  return;
+ }
+ const missing=[...practice.need].filter(m=>!practice.seen.has(m));
+ $('#training').innerHTML='<span class="train-title">'+icon('target',18)+'Chờ nốt'+(state.speedTrainer?' · +5%':'')+'</span><b class="'+(practice.feedback?'error':'')+'">'+(practice.busy?'Chính xác!':(practice.feedback?practice.feedback+' · ':'')+'Bấm '+missing.map(m=>noteName(m,true,state.labels==='en'?'en':'vn')).join(' + '))+'</b><span class="train-meta">'+practice.count+' lượt đúng</span><button class="link" data-act="leaveTraining">'+icon('close',16)+'Thoát</button>';
 }
-function enterTraining(){
- stop();modal.close();resetTraining();
- $('[data-act="practice"]').innerHTML=icon('close',19)+'Dừng tự luyện';paint();syncControls();
+function enterTraining(mode=state.practiceMode||'wait'){
+ stop();modal.close();resetTraining(mode);
+ $('[data-act="practice"]').innerHTML=icon('close',19)+'Dừng tự luyện';
+ if(mode==='tempo'){start();toast('Bắt đầu chơi theo nhịp! Hệ thống chấm cao độ + độ lệch ms.')}
+ paint();syncControls();
 }
 function exitTraining(){
- if(practice){state.secs+=(Date.now()-practice.start)/1000;save()}
+ if(practice){
+  const secs=(Date.now()-practice.start)/1000;
+  if(typeof PianoraTools!=='undefined')PianoraTools.addPracticeSeconds(secs);else{state.secs+=secs;save()}
+ }
+ if(practice?.mode==='tempo'&&playing)stop();
  practice=null;$('#training').hidden=true;$('[data-act="practice"]').innerHTML=icon('target',19)+'Tự luyện';syncControls();
 }
 function lessonList(){
@@ -396,7 +460,7 @@ function lessonList(){
  const cats=isEx?['all',...new Set(exercises.map(x=>x.category))]:[];
  const visible=pool.filter(n=>n.level===lessonLevel&&(!isEx||exerciseCat==='all'||n.category===exerciseCat));
  main.innerHTML=`<div class="section-title"><div><h1>${isEx?'Luyện ngón & Rải hợp âm':'Lộ trình học piano'}</h1><p>${isEx?exercises.length+' bài tập kỹ thuật Hanon, gam, thế đảo, rải hợp âm, jazz voicing & đa nhịp từ cơ bản đến nâng cao.':lessons.length+' bài học bài bản từ làm quen phím đàn đến biểu diễn hai tay nâng cao.'}</p></div>
- <div class="progress"><b>${doneCount} / ${pool.length} bài</b><div><i style="width:${pool.length?100*doneCount/pool.length:0}%"></i></div></div></div>
+ <div class="lessonRight">${state.streak>0?`<span class="streakPill">🔥 ${state.streak} ngày liên tiếp</span>`:''}<div class="progress"><b>${doneCount} / ${pool.length} bài</b><div><i style="width:${pool.length?100*doneCount/pool.length:0}%"></i></div></div></div></div>
  <div class="modeSwitch"><button class="modeBtn ${!isEx?'active':''}" data-act="lessonTab" data-id="curriculum">${icon('book',18)}Lộ trình học (${lessons.length})</button><button class="modeBtn ${isEx?'active':''}" data-act="lessonTab" data-id="exercises">${icon('piano',18)}Luyện ngón & Rải hợp âm (${exercises.length})</button></div>
  <div class="tabs">${levels.map((l,i)=>'<button class="chip '+(lessonLevel===i?'selected':'')+'" data-act="lessonLevel" data-id="'+i+'">'+l+' ('+pool.filter(x=>x.level===i).length+')</button>').join('')}</div>
  ${isEx?'<div class="catTabs">'+cats.map(c=>'<button class="chip mini '+(exerciseCat===c?'selected':'')+'" data-act="exerciseCat" data-id="'+escapeHtml(c)+'">'+(c==='all'?'Tất cả kỹ thuật':escapeHtml(c))+'</button>').join('')+'</div>':''}
@@ -524,8 +588,18 @@ function openImporterModal(){
  dz.ondragleave=()=>dz.classList.remove('over');
  dz.ondrop=e=>{e.preventDefault();dz.classList.remove('over');const f=e.dataTransfer?.files?.[0];if(f)importSheet(f)};
 }
-function completeDialog(isPractice,count=0,wrong=0){
- dialog(isPractice?'Đã tập hết bài':'Đã phát hết bài mẫu','<div class="goal">'+escapeHtml(p.title)+'</div><p>'+(isPractice?'Bạn đã hoàn thành '+count+' lượt bấm, với '+wrong+' lần thử lại. Kết quả chỉ xét cao độ.':escapeHtml(p.test||'Hãy thử tự luyện để kiểm tra lại độ chính xác của bạn.'))+'</p>',
+function completeDialog(isPractice,count=0,wrong=0,pct=0,avgMs=0){
+ let extra='',title='Đã phát hết bài mẫu';
+ if(isPractice){
+  title=isPractice==='tempo'?'Hoàn thành Chơi theo nhịp!':'Đã tập hết bài';
+  const rec=typeof PianoraTools!=='undefined'?PianoraTools.recordBestScore(p.id,pct,avgMs,isPractice==='tempo'?'tempo':'wait'):null;
+  const speedUp=typeof PianoraTools!=='undefined'?PianoraTools.checkSpeedTrainer(p.id,pct):null;
+  const heat=(typeof PianoraTools!=='undefined'?PianoraTools.getHeatmapHotspots(p):[]).sort((a,b)=>b.count-a.count).slice(0,3);
+  extra=`<div class="scoreSummary"><div><small>Độ chính xác</small><b>${pct}%</b></div><div><small>Lỗi / Lượt</small><b>${wrong} / ${count}</b></div><div><small>${isPractice==='tempo'?'Lệch nhịp TB':'Kỷ lục'}</small><b>${isPractice==='tempo'?avgMs+' ms':(rec?.bestPct||pct)+'%'}</b></div></div>`
+   +(speedUp?`<div class="speedUpBanner">🚀 Speed Trainer: Đạt ≥95% 2 lần liền — tự tăng tốc lên <b>${Math.round(speedUp*100)}%</b>!</div>`:'')
+   +(heat.length?`<div class="heatReport"><b>Ô hay nhầm cần lặp:</b> ${heat.map(h=>`<button class="chip mini" data-act="loopErrorBar" data-id="${h.from}">Ô ${h.from} (${h.count} lỗi)</button>`).join(' ')}</div>`:'');
+ }
+ dialog(title,'<div class="goal">'+escapeHtml(p.title)+'</div>'+extra+(isPractice?'':'<p>'+escapeHtml(p.test||'Hãy thử tự luyện để kiểm tra lại độ chính xác của bạn.')+'</p>'),
  action('again','Tập lại','reset','')+(p.lesson||p.exercise?action('finish',p.exercise?'Hoàn thành bài tập':'Hoàn thành bài học','check','primary',p.id):action('library','Chọn bản khác','library')));
 }
 function sheetDialog(q){
@@ -555,13 +629,15 @@ function popup(el,content,cls=''){
 }
 function showSettings(el){
  const row=(key,title)=>'<button class="poprow" data-act="option" data-id="'+key+'" aria-pressed="'+state[key]+'">'+title+sw(state[key])+'</button>';
- popup(el,'<h3>Hiển thị & Mô phỏng</h3>'+row('hands','Mô phỏng bàn tay')+row('fingers','Số ngón tay')+row('fall','Nốt rơi')+row('showC','Mốc quãng tám')+row('hotspots','Đánh dấu ô khó')+
-  '<label class="poprow">Kiểu tay<select id="handStyleSel">'+[['3d','3D/4D Chân thực (WebGL)'],['illustrated','Minh họa + tay áo vest'],['ghost','3D Trong suốt (Kính)'],['dots','Chỉ chấm ngón']].map(([k,v])=>'<option value="'+k+'" '+((state.handStyle==='natural'?'3d':(state.handStyle||'3d'))===k?'selected':'')+'>'+v+'</option>').join('')+'</label>'+
-  '<label class="poprow">Chiều dài nốt rơi<select id="noteScaleSel">'+[[1,'Chuẩn (1×)'],[1.6,'Dài rõ (1,6×)'],[2.1,'Rất dài (2,1×)'],[2.6,'Siêu dài (2,6×)']].map(([k,v])=>'<option value="'+k+'" '+((state.noteScale||1.6)===k?'selected':'')+'>'+v+'</option>').join('')+'</label>'+
-  '<label class="poprow">Cỡ khuông nhạc<select id="scoreZoomSel">'+[[0.85,'Nhỏ (nhiều ô)'],[1,'Vừa (100%)'],[1.2,'Lớn (120%)']].map(([k,v])=>'<option value="'+k+'" '+((state.scoreZoom||1)===k?'selected':'')+'>'+v+'</option>').join('')+'</label>'+
+ popup(el,'<h3>Hiển thị & Mô phỏng</h3>'+row('hands','Mô phỏng bàn tay')+row('fingers','Số ngón tay')+row('fall','Nốt rơi')+row('showC','Mốc quãng tám')+row('hotspots','Đánh dấu ô khó & bản đồ lỗi')+
+  '<label class="poprow">Kiểu tay<select id="handStyleSel">'+[['3d','3D/4D Chân thực (WebGL)'],['illustrated','Minh họa + tay áo vest'],['ghost','3D Trong suốt (Kính)'],['dots','Chỉ chấm ngón']].map(([k,v])=>'<option value="'+k+'" '+((state.handStyle==='natural'?'3d':(state.handStyle||'3d'))===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
+  '<label class="poprow">Góc nhìn 3D<select id="camAngleSel">'+[['artist','Nghệ sĩ (mặc định)'],['top','Từ trên xuống (82°)'],['side','Nghiêng thấp (vòm tay)']].map(([k,v])=>'<option value="'+k+'" '+((state.cameraAngle||'artist')===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
+  '<label class="poprow">Chiều dài nốt rơi<select id="noteScaleSel">'+[[1,'Chuẩn (1×)'],[1.6,'Dài rõ (1,6×)'],[2.1,'Rất dài (2,1×)'],[2.6,'Siêu dài (2,6×)']].map(([k,v])=>'<option value="'+k+'" '+((state.noteScale||1.6)===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
+  '<label class="poprow">Cỡ khuông nhạc<select id="scoreZoomSel">'+[[0.85,'Nhỏ (nhiều ô)'],[1,'Vừa (100%)'],[1.2,'Lớn (120%)']].map(([k,v])=>'<option value="'+k+'" '+((state.scoreZoom||1)===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
   '<label class="poprow">Tên nốt<select id="labels">'+[['vn','Đô Rê Mi'],['en','C D E'],['off','Ẩn']].map(([k,v])=>'<option value="'+k+'" '+(state.labels===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>');
  if($('#labels'))$('#labels').onchange=e=>{state.labels=e.target.value;save();paint()};
  if($('#handStyleSel'))$('#handStyleSel').onchange=e=>{state.handStyle=e.target.value;save();paint()};
+ if($('#camAngleSel'))$('#camAngleSel').onchange=e=>{state.cameraAngle=e.target.value;save();paint()};
  if($('#noteScaleSel'))$('#noteScaleSel').onchange=e=>{state.noteScale=+e.target.value;save();paint()};
  if($('#scoreZoomSel'))$('#scoreZoomSel').onchange=e=>{state.scoreZoom=+e.target.value;save();renderSheet();paint()};
 }
@@ -586,11 +662,26 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]'),act=el?.dataset.act,id=el?.dataset.id,q=byId[id];
  if(!overlay.contains(e.target)&&!['speed','volume','settings','profile'].includes(act))closePop();
  if(!el){
-  if(e.target.matches('#score [data-beat]'))seek(+e.target.dataset.beat);
+  if(e.target.matches('#score [data-beat]')){
+   if(editMode&&typeof PianoraTools!=='undefined')PianoraTools.openGroupEditor(p,+e.target.dataset.beat);
+   else seek(+e.target.dataset.beat);
+  }
   if(e.target===modal&&modal.open){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}
   return;
  }
  switch(act){
+  case 'toggleTheme':{
+   const cur=document.documentElement.dataset.theme||'light';
+   state.theme=cur==='dark'?'light':'dark';save();applyTheme();nav();break;
+  }
+  case 'toggleEdit':editMode=!editMode;el.classList.toggle('active',editMode);$('#score')?.classList.toggle('editMode',editMode);toast(editMode?'Chế độ Sửa nốt: bấm vào ô nhịp bất kỳ trên khuông để chỉnh số ngón, tay, staccato, pedal hoặc ghi chú!':'Đã thoát chế độ Sửa nốt');break;
+  case 'resetEdits':if(typeof PianoraTools!=='undefined')PianoraTools.resetPieceEdits(id);break;
+  case 'recToggle':if(typeof PianoraLab!=='undefined')PianoraLab.toggleRecord(false);break;
+  case 'loopErrorBar':{
+   const b=+id;loop=[Math.max(0,b-1),Math.min(p.bars,b)];modal.close();seek(startBeat(),false);syncControls();enterTraining(state.practiceMode||'wait');break;
+  }
+  case 'exportBackup':if(typeof PianoraTools!=='undefined')PianoraTools.exportBackup();break;
+  case 'importBackupBtn':$('#backupFile')?.click();break;
   case 'help':help();break;
   case 'install':window.pianoraPackage.open();break;
   case 'saveFolder':window.pianoraPackage.write();break;
@@ -625,7 +716,10 @@ document.addEventListener('click',e=>{
   case 'remove':dialog('Gỡ bản nhạc cá nhân','<p>Gỡ “'+q.title+'” khỏi thư viện của trình duyệt này? Tệp gốc trên máy vẫn được giữ nguyên.</p>',action('close','Hủy','','')+action('removeNow','Gỡ khỏi thư viện','','primary',q.id));break;
   case 'removeNow':if(q.midi)deleteMidi(q);else removeSheet(q);break;
   case 'export':downloadLocal(q.raw||makeMusicXML(q),q.id+'.musicxml','application/vnd.recordare.musicxml+xml');break;
-  case 'profile':dialog('Hồ sơ học tập','<div class="account"><img width="66" height="66" src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgODAgODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjgwIiBoZWlnaHQ9IjgwIiByeD0iNDAiIGZpbGw9IiNlMGQ5ZmYiLz48Y2lyY2xlIGN4PSI0NSIgY3k9IjE2IiByPSIxNCIgZmlsbD0iIzM4MjU0NyIvPjxwYXRoIGQ9Ik0xNCA1MEM4IDcgNjEgMCA2NSAzNmMxIDEwIDUgMTggNyAyOEwxNyA2OFoiIGZpbGw9IiMzODI1NDciLz48cGF0aCBkPSJNOSA4M3E1LTIxIDI2LTIzaDEzcTIyIDIgMjQgMjMiIGZpbGw9IiM3YzViZWQiLz48cGF0aCBkPSJNMzQgNTB2MTNxNiA5IDEzIDBWNTAiIGZpbGw9IiNkYjgxNWMiLz48cGF0aCBkPSJNMjEgMzZxMC0xOCAxOC0xOHQyMCAyMHY3Yy0yIDIzLTMzIDIzLTM3IDJaIiBmaWxsPSIjZmZjYTk2Ii8+PHBhdGggZD0iTTE5IDQzcTUtMTMgMTUtMTQgNy0xIDktNmMxIDggMTMgOSAxNyAxOGwxLTEwLTUtMTEtMTEtNUgzMkwxOSAyNVoiIGZpbGw9IiMzODI1NDciLz48ZyBzdHJva2U9IiMzMzI1M2QiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIzIj48cGF0aCBkPSJNMzEgNDF2Mm0xNy0ydjIiLz48L2c+PHBhdGggZD0iTTM2IDUxcTQgNCA4IDAiIHN0cm9rZT0iIzlhNDk0MiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utd2lkdGg9IjIiLz48ZyBmaWxsPSIjZmY5YTdjIj48ZWxsaXBzZSBjeD0iMjgiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48ZWxsaXBzZSBjeD0iNTIiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48L2c+PHBhdGggZD0iTTE0IDQwQzEzIDIgNjYgMiA2NiA0MCIgc3Ryb2tlPSIjYWU4NWZmIiBzdHJva2Utd2lkdGg9IjQiLz48ZyBmaWxsPSIjODM1OWRkIiBzdHJva2U9IiNlZWUzZmYiIHN0cm9rZS13aWR0aD0iMi4yIj48cmVjdCB4PSIxMCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48cmVjdCB4PSI1OCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48L2c+PC9zdmc+Cg==" alt=""><label>Tên hiển thị<input id="name" maxlength="36" value="'+escapeHtml(state.name)+'"></label></div><div class="stats"><div><b>'+lessons.filter(x=>state.done.includes(x.id)).length+'/'+lessons.length+'</b>Bài học</div><div><b>'+exercises.filter(x=>state.done.includes(x.id)).length+'/'+exercises.length+'</b>Luyện ngón</div><div><b>'+Math.floor(state.secs/60)+'</b>Phút luyện</div></div><p class="source">Dữ liệu và sheet tự nhập được lưu riêng trên trình duyệt này.</p>',action('saveProfile','Lưu thay đổi','check'));break;
+  case 'profile':dialog('Hồ sơ học tập','<div class="account"><img width="66" height="66" src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgODAgODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjgwIiBoZWlnaHQ9IjgwIiByeD0iNDAiIGZpbGw9IiNlMGQ5ZmYiLz48Y2lyY2xlIGN4PSI0NSIgY3k9IjE2IiByPSIxNCIgZmlsbD0iIzM4MjU0NyIvPjxwYXRoIGQ9Ik0xNCA1MEM4IDcgNjEgMCA2NSAzNmMxIDEwIDUgMTggNyAyOEwxNyA2OFoiIGZpbGw9IiMzODI1NDciLz48cGF0aCBkPSJNOSA4M3E1LTIxIDI2LTIzaDEzcTIyIDIgMjQgMjMiIGZpbGw9IiM3YzViZWQiLz48cGF0aCBkPSJNMzQgNTB2MTNxNiA5IDEzIDBWNTAiIGZpbGw9IiNkYjgxNWMiLz48cGF0aCBkPSJNMjEgMzZxMC0xOCAxOC0xOHQyMCAyMHY3Yy0yIDIzLTMzIDIzLTM3IDJaIiBmaWxsPSIjZmZjYTk2Ii8+PHBhdGggZD0iTTE5IDQzcTUtMTMgMTUtMTQgNy0xIDktNmMxIDggMTMgOSAxNyAxOGwxLTEwLTUtMTEtMTEtNUgzMkwxOSAyNVoiIGZpbGw9IiMzODI1NDciLz48ZyBzdHJva2U9IiMzMzI1M2QiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIzIj48cGF0aCBkPSJNMzEgNDF2Mm0xNy0ydjIiLz48L2c+PHBhdGggZD0iTTM2IDUxcTQgNCA4IDAiIHN0cm9rZT0iIzlhNDk0MiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utd2lkdGg9IjIiLz48ZyBmaWxsPSIjZmY5YTdjIj48ZWxsaXBzZSBjeD0iMjgiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48ZWxsaXBzZSBjeD0iNTIiIGN5PSI0OCIgcng9IjQiIHJ5PSIyLjUiLz48L2c+PHBhdGggZD0iTTE0IDQwQzEzIDIgNjYgMiA2NiA0MCIgc3Ryb2tlPSIjYWU4NWZmIiBzdHJva2Utd2lkdGg9IjQiLz48ZyBmaWxsPSIjODM1OWRkIiBzdHJva2U9IiNlZWUzZmYiIHN0cm9rZS13aWR0aD0iMi4yIj48cmVjdCB4PSIxMCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48cmVjdCB4PSI1OCIgeT0iMzQiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyMCIgcng9IjYiLz48L2c+PC9zdmc+Cg==" alt=""><label>Tên hiển thị<input id="name" maxlength="36" value="'+escapeHtml(state.name)+'"></label></div><div class="stats"><div><b>'+lessons.filter(x=>state.done.includes(x.id)).length+'/'+lessons.length+'</b>Bài học</div><div><b>'+exercises.filter(x=>state.done.includes(x.id)).length+'/'+exercises.length+'</b>Luyện ngón</div><div><b>'+Math.floor(state.secs/60)+'</b>Phút luyện</div></div>'+(typeof PianoraTools!=='undefined'?PianoraTools.weeklyChartHTML():'')+'<div class="backupRow"><button class="btn tiny" data-act="exportBackup">'+icon('download',15)+'Xuất sao lưu .json</button><button class="btn tiny" data-act="importBackupBtn">'+icon('add',15)+'Nhập sao lưu .json</button><input type="file" id="backupFile" accept=".json,application/json" hidden></div><p class="source">Dữ liệu, chỉnh sửa số ngón, bản đồ lỗi và sheet tự nhập được lưu riêng trên trình duyệt này.</p>',action('saveProfile','Lưu thay đổi','check'),'guide');
+   if($('#dailyGoalSel'))$('#dailyGoalSel').onchange=e=>{state.dailyGoalMin=+e.target.value;save();toast('Đã đặt mục tiêu '+state.dailyGoalMin+' phút/ngày')};
+   if($('#backupFile'))$('#backupFile').onchange=e=>{const f=e.target.files[0];e.target.value='';PianoraTools.importBackup(f)};
+   break;
   case 'saveProfile':state.name=$('#name').value.trim()||defaultState.name;save();modal.close();toast('Đã lưu hồ sơ của '+state.name);break;
   case 'save':toggleSaved(id);break;
   case 'open':openPiece(id);break;
@@ -668,14 +762,28 @@ document.addEventListener('click',e=>{
    loop=[a-1,b];modal.close();seek(startBeat(),false);syncControls();toast('Lặp ô nhịp '+a+' – '+b);if(!practice)start();break;
   }
   case 'noLoop':loop=null;modal.close();syncControls();toast('Đã tắt lặp đoạn');break;
-  case 'practice':if(practice)exitTraining();else dialog('Tự luyện theo nốt','<p>Chơi nốt được tô màu trên đàn ảo bằng chuột, màn hình cảm ứng hoặc bàn phím máy tính. Bản nhạc sẽ chờ đến khi bạn bấm đúng.</p><p>Với hợp âm, bạn có thể bấm cùng lúc hoặc lần lượt từng phím. Bấm Phát để nghe nốt mẫu. Chế độ này chỉ kiểm tra cao độ, chưa đánh giá nhịp và ngón tay thật.</p>',action('train','Bắt đầu tập','target'));break;
-  case 'train':enterTraining();break;
+  case 'practice':if(practice)exitTraining();else{
+   dialog('Chọn chế độ Tự luyện',
+    `<div class="modePick">
+      <label class="modeOpt"><input type="radio" name="pMode" value="wait" ${(state.practiceMode||'wait')==='wait'?'checked':''}><div><b>Chờ nốt (Wait Mode)</b><small>Bản nhạc chờ đến khi bạn bấm đúng cao độ. Phù hợp học nốt mới.</small></div></label>
+      <label class="modeOpt"><input type="radio" name="pMode" value="tempo" ${state.practiceMode==='tempo'?'checked':''}><div><b>Chơi theo nhịp (Play-Along)</b><small>Nhạc chạy đúng BPM, chấm điểm cao độ + độ lệch thời gian (±ms).</small></div></label>
+     </div>
+     <label class="snap"><input type="checkbox" id="speedTrainerChk" ${state.speedTrainer?'checked':''}> <b>Speed Trainer:</b> Tự động tăng tốc +5% sau 2 lượt liên tiếp đạt ≥95%</label>
+     <p class="source">Các ô bị nhầm nhiều sẽ tự động được tô sắc đỏ nhạt (bản đồ nhiệt lỗi) trên khuông nhạc để bạn dễ tập trung sửa.</p>`,
+    action('train','Bắt đầu tập','target'));
+  }break;
+  case 'train':{
+   const m=$('input[name=pMode]:checked')?.value||'wait';
+   state.practiceMode=m;state.speedTrainer=!!$('#speedTrainerChk')?.checked;save();
+   enterTraining(m);break;
+  }
   case 'leaveTraining':exitTraining();break;
  }
 });
 document.addEventListener('keydown',e=>{
  if(modal.open||e.ctrlKey||e.altKey||e.metaKey||e.target.matches('input,select,textarea'))return;
  if(e.key==='Escape'){if(overlay.innerHTML)closePop();else if(full)toggleFull(false);else if(practice)exitTraining();return}
+ if(view==='luyen-tap'&&!e.repeat&&keysMap[e.key.toLowerCase()]){if(PianoraLab.onKey(keysMap[e.key.toLowerCase()])){e.preventDefault();return}}
  if(view!=='phong-tap'||e.repeat)return;
  if(e.code==='Space'){e.preventDefault();playToggle()}
  else if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();nextBar(e.code==='ArrowRight'?1:-1)}
@@ -690,6 +798,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&view==='ph
 async function launch(){
  try{await restoreMIDI()}catch{}
  if(byId[state.last])p=byId[state.last];
+ if(typeof PianoraTools!=='undefined')PianoraTools.applyEdits(p);
  window.addEventListener('hashchange',route);
  route();
 }

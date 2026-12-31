@@ -34,16 +34,22 @@ const OSS_BANKS = {
  },
  'kawai-kw': {
   id:'kawai-kw',
-  name:'Kawai Upright KW · FreePats',
+  name:'Kawai Upright KW · FreePats (2 lớp lực)',
   brand:'Kawai',
   license:'CC0 1.0 Public Domain · FreePats',
-  sizeLabel:'~6,5 MB · 16 mẫu FLAC',
+  sizeLabel:'~12 MB · 31 mẫu FLAC (vL + vH)',
   base:'https://cdn.jsdelivr.net/gh/freepats/upright-piano-KW@main/samples/',
   files:[
-   [21,'A0vH.flac'],[24,'C1vH.flac'],[30,'F%231vH.flac'],[36,'C2vH.flac'],
-   [42,'F%232vH.flac'],[48,'C3vH.flac'],[54,'F%233vH.flac'],[60,'C4vL.flac'],
-   [63,'D%234vH.flac'],[66,'F%234vH.flac'],[72,'C5vH.flac'],[78,'F%235vH.flac'],
-   [84,'C6vH.flac'],[90,'F%236vH.flac'],[96,'C7vH.flac'],[108,'C8vH.flac']
+   // Soft velocity layer (vL)
+   [21,'A0vL.flac','L'],[24,'C1vL.flac','L'],[30,'F%231vL.flac','L'],[36,'C2vL.flac','L'],
+   [42,'F%232vL.flac','L'],[48,'C3vL.flac','L'],[54,'F%233vL.flac','L'],[60,'C4vL.flac','L'],
+   [63,'D%234vL.flac','L'],[66,'F%234vL.flac','L'],[72,'C5vL.flac','L'],[78,'F%235vL.flac','L'],
+   [84,'C6vL.flac','L'],[90,'F%236vL.flac','L'],[96,'C7vL.flac','L'],[108,'C8vL.flac','L'],
+   // Loud velocity layer (vH)
+   [21,'A0vH.flac','H'],[24,'C1vH.flac','H'],[30,'F%231vH.flac','H'],[36,'C2vH.flac','H'],
+   [42,'F%232vH.flac','H'],[48,'C3vH.flac','H'],[54,'F%233vH.flac','H'],
+   [63,'D%234vH.flac','H'],[66,'F%234vH.flac','H'],[72,'C5vH.flac','H'],[78,'F%235vH.flac','H'],
+   [84,'C6vH.flac','H'],[90,'F%236vH.flac','H'],[96,'C7vH.flac','H'],[108,'C8vH.flac','H']
   ]
  },
  'kawai-vcsl': {
@@ -88,7 +94,7 @@ const PIANO_MODELS = [
   shelf:-0.8, midHz:640, midGain:1.4, bodyHz:140, bodyGain:2.0, cut:.96, attack:.0021, tail:1.18, trim:1.02, lidHz:14200, reverb:.18, roomSec:1.75, damp:3.9, symp:.046, stereo:1.06, inharm:.92, bright:.94, decay:1.18, hammer:.86},
  {id:'kawai-gx3', brand:'Kawai', name:'Kawai GX-3 Salon', short:'Kawai GX-3', detail:'Êm mượt, búa mềm tròn tiếng cho nhạc cổ điển & ballad', preferBank:'kawai-kw',
   shelf:-3.2, midHz:420, midGain:2.0, bodyHz:155, bodyGain:2.4, cut:.78, attack:.0032, tail:1.22, trim:1.05, lidHz:10800, reverb:.16, roomSec:1.55, damp:4.2, symp:.042, stereo:.96, inharm:.96, bright:.78, decay:1.2, hammer:.72},
- {id:'kawai-kw', brand:'Kawai', name:'Kawai Upright KW · HD', short:'Kawai KW', detail:'Mẫu thu thật Kawai upright mộc mạc (CC0 · 6,5 MB)', preferBank:'kawai-kw', requireBank:'kawai-kw',
+ {id:'kawai-kw', brand:'Kawai', name:'Kawai Upright KW · HD', short:'Kawai KW', detail:'Mẫu thu thật Kawai upright 2 lớp lực vL/vH (CC0 · ~12 MB)', preferBank:'kawai-kw', requireBank:'kawai-kw',
   shelf:-1.0, midHz:780, midGain:1.2, bodyHz:210, bodyGain:2.0, cut:.92, attack:.0022, tail:1.0, trim:1.04, lidHz:11200, reverb:.11, roomSec:.95, damp:4.9, symp:.028, stereo:.76, inharm:1.18, bright:.88, decay:1.0, hammer:.82},
  {id:'kawai-felt', brand:'Kawai', name:'Kawai Felt (Nỉ êm)', short:'Kawai Felt', detail:'Mộc dịu tối giản như đàn gắn vải nỉ luyện ban đêm', preferBank:'kawai-kw',
   shelf:-6.5, midHz:380, midGain:2.8, bodyHz:180, bodyGain:3.0, cut:.46, attack:.0065, tail:.95, trim:1.15, lidHz:3600, reverb:.13, roomSec:1.05, damp:5.1, symp:.025, stereo:.65, inharm:1.05, bright:.48, decay:.9, hammer:.45},
@@ -162,7 +168,7 @@ const pianoOutput=(()=>{
   if(!decoder){const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;decoder=O?new O(2,128,44100):audio.init()}
   return decoder;
  };
- async function decode(array,key){
+ async function decode(array,key,velLayer=''){
   const frame=await getDecoder().decodeAudioData(array.slice(0));
   if(frame.duration<.05||frame.duration>45)throw Error('Mẫu phải dài từ 0,05 đến 45 giây.');
   const data=frame.getChannelData(0);
@@ -171,7 +177,7 @@ const pianoOutput=(()=>{
   if(peak<.00001)throw Error('Mẫu không có âm thanh.');
   const threshold=peak*.011;
   while(first<data.length&&Math.abs(data[first])<threshold)first++;
-  return {key,frame,offset:Math.max(0,first/frame.sampleRate-.003),gain:Math.min(3,.72/peak)};
+  return {key,velLayer,frame,offset:Math.max(0,first/frame.sampleRate-.003),gain:Math.min(3,.72/peak)};
  }
  function prepareBank(){
   if(typeof pianoraBank==='undefined')return;
@@ -213,7 +219,7 @@ const pianoOutput=(()=>{
  async function decodeKit(data){
   const list=[];
   for(const part of data){
-   try{list.push(await decode(part.bytes,part.key))}catch{}
+   try{list.push(await decode(part.bytes,part.key,part.velLayer||''))}catch{}
   }
   return list;
  }
@@ -242,11 +248,11 @@ const pianoOutput=(()=>{
    let idx=0;
    async function worker(){
     while(idx<total){
-     const [key,file]=spec.files[idx++];
+     const [key,file,velLayer='']=spec.files[idx++];
      const res=await fetch(spec.base+file);
      if(!res.ok)throw Error('HTTP '+res.status+' khi tải '+file);
      const buf=await res.arrayBuffer();
-     data.push({key,bytes:buf});
+     data.push({key,velLayer,bytes:buf});
      done++;ossProgress[id]=Math.round(done*100/total);
      renderOSSCards();
     }
@@ -337,7 +343,7 @@ const pianoOutput=(()=>{
   }
   return item;
  }
- function sampleNear(m){
+ function sampleNear(m,vel=0.85){
   if(mode==='custom'&&custom.length){
    let closest=null;
    for(const n of custom)if(!closest||Math.abs(n.key-m)<Math.abs(closest.key-m)||(Math.abs(n.key-m)===Math.abs(closest.key-m)&&n.key<closest.key))closest=n;
@@ -345,7 +351,13 @@ const pianoOutput=(()=>{
   }
   const src=activeBankFor(curModel());
   if(src==='phys')return null;
-  const bank=ossDecoded[src]?.length?ossDecoded[src]:built;
+  let bank=ossDecoded[src]?.length?ossDecoded[src]:built;
+  // Multi-velocity layer selection when bank contains both 'L' (soft) and 'H' (loud) layers
+  if(bank.some(n=>n.velLayer==='L')&&bank.some(n=>n.velLayer==='H')){
+   const want=vel<0.62?'L':'H';
+   const layered=bank.filter(n=>n.velLayer===want);
+   if(layered.length)bank=layered;
+  }
   let closest=null;
   for(const n of bank)if(!closest||Math.abs(n.key-m)<Math.abs(closest.key-m)||(Math.abs(n.key-m)===Math.abs(closest.key-m)&&n.key<closest.key))closest=n;
   return closest;
@@ -358,7 +370,7 @@ const pianoOutput=(()=>{
    if(item)return item;
    disconnect();toast('Đã mất kết nối với đàn. Đang dùng '+curModel().short+' trên máy.');
   }
-  const note=sampleNear(m);
+  const note=sampleNear(m,vel);
   if(!note)return baseStrike(m,at,dur,vel,manual);
   const source=ctx.createBufferSource(),v=ctx.createGain(),lp=ctx.createBiquadFilter(),mid=ctx.createBiquadFilter(),color=ctx.createBiquadFilter();
   const profile=mode==='bank'?curModel():PIANO_MODELS[10];
@@ -585,6 +597,12 @@ const pianoOutput=(()=>{
   const current=document.getElementById('voiceCurrent');if(current)current.textContent=kindName();
  }
  Promise.resolve(prepareBank()).then(()=>{bankDone=true;updateLabel();updateBankInfo()});
+ // Support lazy-loaded Pianora-piano.js in web build (fires pianora-bank-ready once decoded)
+ window.addEventListener('pianora-bank-ready',()=>{
+  if(built.length)return;
+  bankDone=false;
+  Promise.resolve(prepareBank()).then(()=>{bankDone=true;updateLabel();updateBankInfo()});
+ });
  loadKit();
  restoreOSSBanks();
  return {open,label,updateLabel,setSustain,getSustain:()=>audio.sustain,audition};

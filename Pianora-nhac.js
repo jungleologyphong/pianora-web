@@ -65,7 +65,7 @@ function bass(chords,style){
  return [...chords].map((ch,i)=>patterns[styles[i%styles.length]].replace(/[012]/g,d=>LH[ch][+d])).join('|');
 }
 function readNote(s,hand) {
- const match=/^([a-gA-G])(##|x|bb|b|#|n)?([,']*)([1-5])$/.exec(s);
+ const match=/^([a-gA-G])(##|x|bb|b|#|♯|♭|n)?([,']*)([1-5])$/.exec(s);
  if(!match) throw Error('Nốt không hợp lệ '+s);
  const [,p,acc='',mod='',f]=match, letter=p.toUpperCase();
  let alter=0;
@@ -346,19 +346,71 @@ function classical(id,title,cover,composer,bpm,meter,right,left,key,source,den=4
 }
 const beethoven='Ludwig van Beethoven',mozart='Wolfgang Amadeus Mozart';
 const eliseR='e5/ d#4/ e5/ B2/ d4/ c3/|A1 r/ C1/ E2/ A4/|B5 r/ E1/ G#2/ B4/|c5 r/ E1/ e5/ d#4/|e5/ d#4/ e5/ B2/ d4/ c3/|A1 r/ C1/ E2/ A4/|B5 r/ E1/ c5/ B4/|';
+const eliseR2=
+ 'e5/ e5/ e\'5/ d#4/ e5/ d#4/|'+          // m.14: high E6 descending figure
+ 'e5/ d#4/ e5/ d#4/ e5/ d#4/|'+          // m.15: chromatic oscillation
+ 'e5/ d#4/ e5/ B2/ d4/ c3/|'+            // m.16: return to Theme A
+ 'A1 r/ C1/ E2/ A4/|'+                   // m.17
+ 'B5 r/ E1/ G#2/ B4/|'+                  // m.18
+ 'c5 r/ E1/ e5/ d#4/|'+                  // m.19
+ 'e5/ d#4/ e5/ B2/ d4/ c3/|'+            // m.20
+ 'A1 r/ C1/ E2/ A4/|'+                   // m.21
+ 'B5 r/ E1/ c5/ B4/|'+                   // m.22
+ 'A3 r/ B1/ c2/ d3/|'+                   // m.23: 1st ending
+ 'A3 r/ !F1+c5/ !F1+c5/ !F1+c5/|'+       // m.24: 2nd ending staccato repeated chords
+ 'c4- f5v e5^|'+                         // m.25: F major dolce + dotted 16th/32nd
+ 'e5 d5 b♭5v a5^|'+                      // m.26: Bb modulation + 32nd
+ 'a5/ g5/ f5/ e4/ d3/ c2/|'+             // m.27: descending 16th scale
+ 'Bb2 A1 G1^ A1^ G1^ F#1^|'+             // m.28: acciaccatura + 32nd run
+ 'A3~';                                  // m.29: Coda cadence / D.C. al Fine
+const eliseL1='r~|r~|A,5/ E2/ A1/ r/ r|E,5/ B,2/ E1/ r/ r|A,5/ E2/ A1/ r/ r|r~|A,5/ E2/ A1/ r/ r|E,5/ B,2/ E1/ r/ r|A,5/ E2/ A1/ r/ r|A,5/ E2/ A1/ r/ r|C5/ G2/ c1/ r/ r|G,5/ G2/ B1/ r/ r|A,5/ E2/ A1/ r/ r|E,5/ B,2/ E1/ r/ r|';
+const eliseL2=
+ 'r~|r~|r~|'+                            // m.14-16
+ 'A,5/ E2/ A1/ r/ r|'+                   // m.17
+ 'E,5/ B,2/ E1/ r/ r|'+                  // m.18
+ 'A,5/ E2/ A1/ r/ r|'+                   // m.19
+ 'r~|'+                                  // m.20
+ 'A,5/ E2/ A1/ r/ r|'+                   // m.21
+ 'E,5/ B,2/ E1/ r/ r|'+                  // m.22
+ 'A,5/ E2/ A1/ r/ r|'+                   // m.23
+ 'F,5/ C2/ A1/ !Bb,2+C1/ !A,3+C1/ !G,4+C1/|'+ // m.24: staccato bass transition
+ 'F,5/ C2/ A1/ C2/ A1/ C2/|'+            // m.25: F major alberti
+ 'F,5/ Bb,2/ D1/ Bb,2/ D1/ Bb,2/|'+      // m.26: Bb broken bass
+ 'F,5/ C2/ Bb,2+D1/ C2/ Bb,2+E1/ C2/|'+  // m.27: C7 harmony
+ 'F,5/ C2/ A1/ C2/ A1/ C2/|'+            // m.28
+ 'A,5+E2+A1~';                           // m.29
 classical('elise','Für Elise',16,beethoven,128,3,
- 'r- e5/ d#4/|'+eliseR+'A3- e5/ d#4/|A3 r/ B1/ c2/ d3/|e5. G1/ f5/ e5/|d5. F1/ e5/ d5/|c5. E1/ d5/ c5/|B4 r/ E1/ e5/ E1/|A3~',
- 'r~|r~|A,5/ E2/ A1/ r/ r|E,5/ B,2/ E1/ r/ r|A,5/ E2/ A1/ r/ r|r~|A,5/ E2/ A1/ r/ r|E,5/ B,2/ E1/ r/ r|A,5/ E2/ A1/ r/ r|A,5/ E2/ A1/ r/ r|C5/ G2/ c1/ r/ r|G,5/ G2/ B1/ r/ r|A,5/ E2/ A1/ r/ r|E,5/ B,2/ E1/ r/ r|A,5+E2+A1~',
+ 'r- e5/ d#4/|'+eliseR+'A3- e5/ d#4/|A3 r/ B1/ c2/ d3/|e5. G1/ f5/ e5/|d5. F1/ e5/ d5/|c5. E1/ d5/ c5/|B4 r/ E1/ e5/ E1/|'+eliseR2,
+ eliseL1+eliseL2,
  Aminor,
- 'Chủ đề A & B (WoO 59), khắc nốt chuẩn 3/8 với beam nghiêng, dấu lặng cả ô, ký hiệu Ped., repeat/volta 1–2 và sắc thái mf. Theo Breitkopf und Härtel, 1888.',8);
-// Attach engraving metadata (tempo, repeat barlines, voltas, Ped. lines, mf dynamics) directly to Für Elise
+ 'Chủ đề A, B và đoạn chuyển giọng Fa trưởng (m.1–29, WoO 59), khắc nốt chuẩn 3/8 với beam nghiêng, dấu móc tam (32nd), nốt hoa mỹ (acciaccatura), staccato, hairpin sắc thái, Ped., repeat/volta 1–2 và D.C. al Fine. Theo Breitkopf und Härtel, 1888.',8);
+// Attach engraving metadata (tempo, repeat barlines, voltas, Ped. lines, mf dynamics, grace notes, hairpins, slurs, nav marks)
 {
  const el=byId['elise'];
  el.tempoText='Poco moto ♪ = 128';
- el.barMeta={1:{repeatStart:true},8:{repeatEnd:true},10:{repeatStart:true}};
- el.endings=[{bar:8,len:1,num:'1.'},{bar:9,len:1,num:'2.'}];
- el.dynamics=[{t:30,bar:10,mark:'mf'}];
- el.pedals=[2,3,4,6,7,8,9,10,11,12,13].map(b=>({t:b*3,end:b*3+2.2}));
+ el.barMeta={1:{repeatStart:true},8:{repeatEnd:true},10:{repeatStart:true},23:{repeatEnd:true}};
+ el.endings=[{bar:8,len:1,num:'1.'},{bar:9,len:1,num:'2.'},{bar:23,len:1,num:'1.'},{bar:24,len:1,num:'2.'}];
+ el.dynamics=[{t:30,bar:10,mark:'mf'},{t:72,bar:24,mark:'p'},{t:75,bar:25,mark:'dolce'}];
+ el.pedals=[2,3,4,6,7,8,9,10,11,12,13,17,18,19,21,22,23,25,26].map(b=>({t:b*3,end:b*3+2.2}));
+ // Add grace notes (acciaccatura) on m.25 beat 1 (B4->C5) and m.28 beat 3 (A4->G4)
+ const n25=el.notes.find(n=>n.hand==='R'&&Math.abs(n.t-75)<0.05);if(n25)n25.gracePitch=71;
+ const n28=el.notes.find(n=>n.hand==='R'&&Math.abs(n.t-86)<0.05);if(n28)n28.gracePitch=69;
+ // Add expressive hairpin dynamics (< cresc / > dim)
+ el.hairpins=[
+  {t:30,end:38,type:'cresc'},
+  {t:42,end:50,type:'dim'},
+  {t:75,end:80,type:'cresc'},
+  {t:81,end:86,type:'dim'}
+ ];
+ // Add graceful phrasing slurs
+ el.slurs=[
+  {fromT:3,toT:5.5,hand:'R'},
+  {fromT:15,toT:17.5,hand:'R'},
+  {fromT:42,toT:47.5,hand:'R'},
+  {fromT:75,toT:77.5,hand:'R'}
+ ];
+ // Add navigation marks
+ el.navMarks=[{bar:23,mark:'Fine'},{bar:29,mark:'D.C. al Fine'}];
 }
 const prelude=[
  ['c5 e1','G1 c2 e5'],['c5 d2','A1 d3 f5'],['B5 d2','G1 d3 f5'],['c5 e1','G1 c2 e5'],

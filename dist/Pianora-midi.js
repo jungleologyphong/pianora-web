@@ -159,7 +159,39 @@ function midiPiece(mid,config,id,raw){
  };
  const minD=qMode==='raw'?.01:(qMode==='16th'?quant16:den/32);
  const splitLine=config.split??60;
- const handOf=n=>config.modes[n.id]==='split'?(n.m<splitLine?'L':'R'):config.modes[n.id];
+ const useDynamicSplit=config.splitMode==='dynamic'||(config.splitMode!=='fixed'&&Object.values(config.modes||{}).includes('split'));
+ // Precompute dynamic contour split threshold per onset (sliding-window median + large-gap contour!)
+ const dynHand=new Map();
+ if(useDynamicSplit){
+  const splitNotes=mid.notes.filter(n=>config.modes[n.id]==='split');
+  const byTime=new Map();
+  for(const n of splitNotes){
+   const k=Math.round(n.start*unit*4);
+   if(!byTime.has(k))byTime.set(k,[]);
+   byTime.get(k).push(n);
+  }
+  const winBeats=meter*2;
+  let lastSplit=60;
+  for(const n of splitNotes){
+   const tBeat=n.start*unit;
+   const sim=byTime.get(Math.round(tBeat*4))||[n];
+   if(sim.length>=2){
+    const sorted=sim.map(x=>x.m).sort((a,b)=>a-b);
+    let maxGap=0,gapCut=lastSplit;
+    for(let i=1;i<sorted.length;i++){
+     const g=sorted[i]-sorted[i-1];
+     if(g>maxGap){maxGap=g;gapCut=(sorted[i]+sorted[i-1])/2}
+    }
+    if(maxGap>=10)lastSplit=clamp(gapCut,48,72);
+   }else{
+    const win=splitNotes.filter(x=>Math.abs(x.start*unit-tBeat)<=winBeats).map(x=>x.m).sort((a,b)=>a-b);
+    const med=win[Math.floor(win.length/2)]??60;
+    lastSplit=clamp(lastSplit*.55+med*.45,50,70);
+   }
+   dynHand.set(n,n.m<lastSplit?'L':'R');
+  }
+ }
+ const handOf=n=>config.modes[n.id]==='split'?(dynHand.get(n)||(n.m<splitLine?'L':'R')):config.modes[n.id];
  const enabled=mid.notes.filter(n=>['L','R'].includes(handOf(n)));
  if(!enabled.length)throw Error('Hãy giữ lại ít nhất một rãnh để tập.');
 
@@ -294,8 +326,26 @@ function midiPiece(mid,config,id,raw){
   }
  }
 
- // Build pedal spans from CC64 events
- const pedals=[];let pStart=null;
+ // Polyphonic voice separation (voice 1 vs voice 2 when overlapping notes in same hand differ strongly in duration)
+ for(const arm of ['R','L']){
+  for(let b=0;b<bars;b++){
+   const bGroups=written.filter(g=>g.hand===arm&&g.bar===b&&g.notes.length).sort((a,b)=>a.t-b.t);
+   if(bGroups.length<2)continue;
+   for(let i=0;i<bGroups.length-1;i++){
+    const cur=bGroups[i], nxt=bGroups[i+1];
+    const curEnd=cur.t+cur.d;
+    if(curEnd>nxt.t+0.12&&Math.abs(cur.d-nxt.d)>=den/8){
+     const curAvg=cur.notes.reduce((s,n)=>s+n.m,0)/cur.notes.length;
+     const nxtAvg=nxt.notes.reduce((s,n)=>s+n.m,0)/nxt.notes.length;
+     if(curAvg<nxtAvg){cur.voice=2;nxt.voice=1}
+     else{cur.voice=1;nxt.voice=2}
+    }
+   }
+  }
+ }
+
+ // Build pedal spans from CC64 events, OR suggest automatic harmonic pedal spans when CC64 is absent!
+ const pedals=[];let pStart=null, autoPedal=false;
  const sortedPed=(mid.pedalsRaw||[]).slice().sort((a,b)=>a.tick-b.tick);
  for(const ev of sortedPed){
   const t=Math.max(0,ev.tick*unit-barOffset);
@@ -303,6 +353,13 @@ function midiPiece(mid,config,id,raw){
   else if(pStart!==null){if(t>pStart+.08)pedals.push({t:pStart,end:t});pStart=null}
  }
  if(pStart!==null)pedals.push({t:pStart,end:bars*meter});
+ if(!pedals.length&&notes.some(n=>n.hand==='L')){
+  autoPedal=true;
+  for(let b=0;b<bars;b++){
+   const bassInBar=notes.filter(n=>n.hand==='L'&&n.t>=b*meter&&n.t<(b+1)*meter);
+   if(bassInBar.length)pedals.push({t:b*meter,end:(b+1)*meter-0.2});
+  }
+ }
 
  const changes=[{t:0,bpm:mid.bpm,seconds:0}];
  for(const tempo of mid.tempos){
@@ -317,8 +374,9 @@ function midiPiece(mid,config,id,raw){
  const tempoSym=den===8?'♪':'♩';
  const tempoText=tempoSym+' = '+Math.round(changes[0].bpm);
  const source='Tệp MIDI cá nhân · đã tự chuyển thành bài luyện tập & khắc nốt chuẩn. '
+  +(useDynamicSplit?'Tách 2 tay thông minh theo đường giai điệu động. ':'')
   +(qMode==='auto'?'Lượng tử hóa thông minh (1/32 + liên ba). ':qMode==='16th'?'Làm tròn móc kép (1/16). ':'Giữ nguyên thời điểm MIDI gốc. ')
-  +(pedals.length?'Đã đọc '+pedals.length+' đoạn Pedal CC64. ':'')
+  +(autoPedal?'Gợi ý '+pedals.length+' đoạn Pedal theo phách trầm. ':pedals.length?'Đã đọc '+pedals.length+' đoạn Pedal CC64. ':'')
   +(wide?'Có hợp âm > 5 nốt trên một tay. ':'')
   +(mid.change?'Dùng số chỉ nhịp đầu tiên. ':'')
   +(mid.percussion?'Đã bỏ kênh trống 10. ':'')

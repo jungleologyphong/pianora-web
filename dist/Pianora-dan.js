@@ -170,8 +170,10 @@ function renderSystem(p,first,nBars,width,opts={}){
  const hasPedals=p.pedals&&p.pedals.some(pd=>pd.t<end*p.meter&&(pd.end??pd.t+1)>first*p.meter);
  const hasTempoHead=isFirstSystem&&p.tempoText&&opts.showTempo!==false;
  const hasEndings=p.endings&&p.endings.some(e=>e.bar>=first&&e.bar<end);
+ const hasNav=p.navMarks&&p.navMarks.some(nm=>nm.bar>=first&&nm.bar<end);
+ const hasMemo=p.memos&&Object.keys(p.memos).some(b=>+b>=first&&+b<end);
  const hasHotspots=opts.hotspots&&opts.hotspots.length;
- let top=(hasChords||hasTempoHead||hasEndings)?-34:-6, bottom=hasPedals?256:228;
+ let top=(hasNav||hasMemo)?-44:(hasChords||hasTempoHead||hasEndings)?-34:-6, bottom=hasPedals?256:228;
 
  // Check 8va / 8vb octave shift recommendations per hand (skip for printed sheets unless extreme >3 ledger lines!)
  const barOctR=new Map(), barOctL=new Map();
@@ -200,6 +202,16 @@ function renderSystem(p,first,nBars,width,opts={}){
    const hs=Math.max(first,h.from-1), he=Math.min(end,h.to);
    if(he>hs){
     sheet+='<rect x="'+barX(hs)+'" y="8" width="'+(barX(he)-barX(hs))+'" height="214" rx="5" fill="#fef3c7" opacity=".46"/>';
+   }
+  }
+ }
+ // Real-data practice error heatmap tint (soft coral proportional to actual mistakes!)
+ if(!printed&&opts.errorHeat&&opts.errorHeat.length){
+  for(const h of opts.errorHeat){
+   const hs=Math.max(first,h.from-1), he=Math.min(end,h.to);
+   if(he>hs){
+    const op=(0.14+0.30*(h.heat||0.3)).toFixed(2);
+    sheet+='<rect x="'+barX(hs)+'" y="6" width="'+(barX(he)-barX(hs))+'" height="218" rx="5" fill="#fb7185" opacity="'+op+'"/>';
    }
   }
  }
@@ -249,7 +261,7 @@ function renderSystem(p,first,nBars,width,opts={}){
    const bChords=p.chords.filter(c=>c.bar===i);
    for(const ch of bChords){
     const cx=Math.max(bx+10,Math.min(xx-14,x(ch.t)));
-    overlaySvg+=svgText(cx,Math.min(top+17,12),ch.label,'chordSym',printed?ink:'#6d40db');
+    overlaySvg+=svgText(cx,hasNav?Math.max(top+34,0):Math.min(top+17,12),ch.label,'chordSym',printed?ink:'#6d40db');
    }
   }
   if(barOctR.get(i))overlaySvg+='<g class="octMark" fill="'+ink+'" stroke="'+ink+'"><text x="'+(bx+8)+'" y="22" font-size="11" font-weight="700" font-style="italic">8va</text><path d="M'+(bx+30)+' 18H'+(xx-6)+'V25" fill="none" stroke-dasharray="3 3" stroke-width="1"/></g>';
@@ -299,6 +311,36 @@ function renderSystem(p,first,nBars,width,opts={}){
   for(const dyn of p.dynamics){
    if(dyn.t<first*p.meter||dyn.t>=end*p.meter)continue;
    overlaySvg+=svgText(x(dyn.t),108,dyn.mark,'dynMark',ink);
+  }
+ }
+
+ // Hairpin dynamics (< cresc. / > dim.) in clean inter-staff dynamics lane
+ if(p.hairpins&&p.hairpins.length){
+  for(const hp of p.hairpins){
+   const s=Math.max(first*p.meter,hp.t), e=Math.min(end*p.meter,hp.end);
+   if(e<=s+0.1)continue;
+   const x1=x(s)+6, x2=x(e)-4, hy=112, halfH=4.5;
+   if(hp.type==='cresc'){
+    overlaySvg+='<path d="M'+x2+' '+(hy-halfH)+'L'+x1+' '+hy+'L'+x2+' '+(hy+halfH)+'" fill="none" stroke="'+ink+'" stroke-width="1.05"/>';
+   }else{
+    overlaySvg+='<path d="M'+x1+' '+(hy-halfH)+'L'+x2+' '+hy+'L'+x1+' '+(hy+halfH)+'" fill="none" stroke="'+ink+'" stroke-width="1.05"/>';
+   }
+  }
+ }
+
+ // Navigation marks (Fine, D.C. al Fine, D.S. al Coda)
+ if(p.navMarks&&p.navMarks.length){
+  for(const nm of p.navMarks){
+   if(nm.bar<first||nm.bar>=end)continue;
+   overlaySvg+=svgText(barX(nm.bar+1)-4,top+14,escapeXMLSafe(nm.mark),'navMark',ink,'end');
+  }
+ }
+
+ // Personal measure memos edited by user (stored in PianoraTools)
+ if(!printed&&p.memos){
+  for(let b=first;b<end;b++){
+   const txt=p.memos[b];
+   if(txt)overlaySvg+=svgText(barX(b)+6,Math.min(top+28,12),escapeXMLSafe(txt),'memoMark','#6d40db','start');
   }
  }
 
@@ -537,6 +579,22 @@ function renderSystem(p,first,nBars,width,opts={}){
    const dir=nc.up?1:-1;
    const x1=nc.x+5, x2=best.x-5, y=nc.y+dir*6, cy=y+dir*10;
    content+='<path d="M'+x1+' '+y+' Q'+((x1+x2)/2)+' '+cy+' '+x2+' '+y+'" fill="none" stroke="'+ink+'" stroke-width="1.3"/>';
+  }
+ }
+
+ // Draw smooth phrasing slurs across note groups
+ if(p.slurs&&p.slurs.length){
+  for(const sl of p.slurs){
+   const s=Math.max(first*p.meter,sl.fromT), e=Math.min(end*p.meter,sl.toT);
+   if(e<=s+.2)continue;
+   const hand=sl.hand||'R';
+   const inSpan=p.notes.filter(n=>n.hand===hand&&n.t>=s-.05&&n.t<=e+.05);
+   if(inSpan.length<2)continue;
+   const ys=inSpan.map(n=>noteYByW(spelledStep(n,fifths).w,hand));
+   const sx=x(s), ex=x(e);
+   const sy=Math.min(...ys)-15;
+   const cy=sy-16;
+   overlaySvg+='<path d="M'+sx.toFixed(1)+' '+(sy+6).toFixed(1)+' Q'+((sx+ex)/2).toFixed(1)+' '+cy.toFixed(1)+' '+ex.toFixed(1)+' '+(sy+6).toFixed(1)+'" fill="none" stroke="'+ink+'" stroke-width="1.25" stroke-linecap="round"/>';
   }
  }
 

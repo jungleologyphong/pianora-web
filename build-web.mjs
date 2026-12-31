@@ -18,6 +18,8 @@ const assets = [
   'Pianora-ngon.js',
   'Pianora-xml.js',
   'Pianora-midi.js',
+  'Pianora-tools.js',
+  'Pianora-lab.js',
   'Pianora-piano.js',
   'Pianora-am-thanh.js',
   'Pianora-app.js',
@@ -84,19 +86,34 @@ const pwaHead = `<link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Pianora">
 `;
 const swReg = `<script>
+// Lazy-load built-in 790 KB TimGM6mb sample bank after first paint for faster initial web load
+(function(){
+  function loadBank(){
+    var s=document.createElement('script');
+    s.src='Pianora-piano.js?v=${version}';
+    s.async=true;
+    s.onload=function(){window.dispatchEvent(new Event('pianora-bank-ready'));};
+    document.head.appendChild(s);
+  }
+  window.addEventListener('load',function(){
+    if('requestIdleCallback' in window)requestIdleCallback(loadBank,{timeout:1200});
+    else setTimeout(loadBank,120);
+  });
+})();
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=${version}').catch(() => {}));
 }
 </script>
 </body>`;
+html = html.replace(`<script src="Pianora-piano.js?v=${version}" defer></script>`, '');
 html = html.replace('</head>', `${pwaHead}</head>`).replace('</body>', swReg);
 
 fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
 fs.writeFileSync(path.join(outDir, 'Pianora.html'), html, 'utf8');
 totalBytes += fs.statSync(path.join(outDir, 'index.html')).size;
 
-// 5. Build offline-first Service Worker
-const precache = ['./', './index.html', './manifest.webmanifest', './icon.svg', ...assets.filter(a => !a.endsWith('.txt')).map(a => `./${a}?v=${version}`)];
+// 5. Build offline-first Service Worker (exclude heavy Pianora-piano.js from initial install; cached lazily on first fetch)
+const precache = ['./', './index.html', './manifest.webmanifest', './icon.svg', ...assets.filter(a => !a.endsWith('.txt') && a !== 'Pianora-piano.js').map(a => `./${a}?v=${version}`)];
 const sw = `'use strict';
 const CACHE = 'pianora-web-${version}';
 const ASSETS = ${JSON.stringify(precache, null, 2)};
