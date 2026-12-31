@@ -71,6 +71,7 @@ function toggleSaved(id){
 }
 const routes=[['phong-tap','piano','Phòng tập'],['bai-hoc','book','Bài học'],['thu-vien','library','Thư viện'],['luyen-tap','music','Luyện tập'],['yeu-thich','heart','Yêu thích']];
 let view='',p=byId[state.last]||library[0],practice=null,beat=0,playing=false,full=false,metronome=false,editMode=false,loopAnchorBar=null;
+let hoverNote=null,rollDrag=null,rollPillTimer=null;
 let activeHands={L:true,R:true},loop=null,anchor=0,fromBeat=0,nextScheduled=0,timer=0,raf=0,layout,selectedLevel=-1,search='',genre='all',lessonLevel=0,lessonTab='curriculum',exerciseCat='all';
 const held=new Map();
 let stage=null,scoreDOM=null,resizeObserver,autoplay=false;
@@ -133,7 +134,9 @@ function room(){
  <div id="training" hidden></div>
  <div id="score" aria-label="Bản nhạc tương tác"></div>
  <div class="stage">
- <div id="roll"><canvas id="falling"></canvas>
+ <div id="roll" title="Cuộn chuột hoặc kéo dọc để xem nốt tiếp theo · Bấm vào nốt rơi để nhảy tới đúng vị trí trên bản nhạc"><canvas id="falling"></canvas>
+ <div id="rollScroll" title="Kéo thanh cuộn để nhảy nhanh đến bất kỳ ô nhịp nào"><i id="rollThumb"></i></div>
+ <div id="rollScrubPill" hidden></div>
  <div class="hands-select"><button class="glass left" data-act="L" aria-pressed="${activeHands.L}" ${activeHands.L?'':'disabled'}><i></i>Tay trái</button><button class="glass right" data-act="R" aria-pressed="${activeHands.R}" ${activeHands.R?'':'disabled'}><i></i>Tay phải</button></div>
  <div class="stage-right"><button class="glass recToggle ${typeof PianoraLab!=='undefined'&&PianoraLab.isRecording()?'recActive':''}" data-act="recToggle" title="Ghi lại buổi tập"><i class="recDot"></i>${typeof PianoraLab!=='undefined'&&PianoraLab.isRecording()?'Đang ghi':'Ghi'}</button><button class="glass pedal-toggle ${pianoOutput.getSustain?.()?'on':''}" data-act="pedal" aria-pressed="${!!pianoOutput.getSustain?.()}" title="Giữ pedal ngân (Sustain)">Ped</button><button class="glass hand-toggle" data-act="hands" aria-pressed="${state.hands}">${icon('hand',17)}<span>Bàn tay</span>${sw(state.hands)}</button></div>
  </div>
@@ -163,6 +166,125 @@ function room(){
   if(k&&+k.dataset.key!==held.get(id).m){manualOff(id);manualPress(id,+k.dataset.key)}
  };
  $('#keys').onlostpointercapture=e=>manualOff('p'+e.pointerId);
+ bindRollInteractions();
+}
+function showRollPill(){
+ const pill=$('#rollScrubPill');if(!pill)return;
+ const bar=clamp(Math.floor(beat/p.meter)+1,1,p.bars);
+ pill.textContent='Ô '+bar+'/'+p.bars+' · '+timeStr(secondsAt(p,beat));
+ pill.hidden=false;
+ clearTimeout(rollPillTimer);
+ rollPillTimer=setTimeout(()=>{if($('#rollScrubPill'))$('#rollScrubPill').hidden=true},700);
+}
+function syncGhostNeedle(){
+ if(!scoreDOM)return;
+ const hn=hoverNote;
+ if(scoreDOM.scroll){
+  for(const r of scoreDOM.rows){
+   const gn=r.el.querySelector('#ghostNeedle');
+   if(!gn)continue;
+   if(hn&&hn.t>=r.first*p.meter&&hn.t<r.end*p.meter){
+    gn.setAttribute('opacity','.92');
+    gn.setAttribute('transform','translate('+Math.min(r.lay.x(hn.t)-11,r.lay.barX(r.end)-1)+' 0)');
+   }else gn.setAttribute('opacity','0');
+  }
+ }else{
+  const gn=$('#ghostNeedle');
+  if(!gn)return;
+  if(hn&&hn.t>=layout.first*p.meter&&hn.t<layout.end*p.meter){
+   gn.setAttribute('opacity','.92');
+   gn.setAttribute('transform','translate('+Math.min(layout.x(hn.t)-11,layout.barX(layout.end)-1)+' 0)');
+  }else gn.setAttribute('opacity','0');
+ }
+}
+function bindRollInteractions(){
+ const roll=$('#roll'), barTrack=$('#rollScroll');
+ if(!roll)return;
+ const relXY=e=>{const r=roll.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top,rect:r}};
+ roll.addEventListener('wheel',e=>{
+  if(!stage||view!=='phong-tap')return;
+  e.preventDefault();
+  if(playing)stop();
+  const {step}=rollMetrics(stage.w,stage.rollH,state);
+  const deltaBeats=(e.deltaY/Math.max(18,step))*0.85;
+  const next=clamp(beat+deltaBeats,0,p.total);
+  if(loop&&(next<startBeat()||next>=endBeat())){loop=null;syncControls()}
+  beat=next;hoverNote=null;
+  if(practice)resetTraining();
+  paint();showRollPill();
+ },{passive:false});
+ roll.onpointerdown=e=>{
+  if(!stage||e.target.closest('.glass,#rollScroll'))return;
+  const pt=relXY(e);
+  const hit=hitRollNote(pt.x,pt.y,stage.w,stage.rollH,p,beat,stage.unit,stage.lo,activeHands,state);
+  rollDrag={id:e.pointerId,startY:e.clientY,startBeat:beat,moved:false,hit};
+  roll.setPointerCapture(e.pointerId);
+ };
+ roll.onpointermove=e=>{
+  if(!stage||view!=='phong-tap')return;
+  const pt=relXY(e);
+  if(rollDrag&&rollDrag.id===e.pointerId){
+   const dy=e.clientY-rollDrag.startY;
+   if(!rollDrag.moved&&Math.abs(dy)>4){
+    rollDrag.moved=true;
+    roll.classList.add('scrubbing');
+    if(playing)stop();
+   }
+   if(rollDrag.moved){
+    const {step}=rollMetrics(stage.w,stage.rollH,state);
+    const next=clamp(rollDrag.startBeat+dy/Math.max(18,step),0,p.total);
+    if(loop&&(next<startBeat()||next>=endBeat())){loop=null;syncControls()}
+    beat=next;hoverNote=null;
+    if(practice)resetTraining();
+    paint();showRollPill();
+   }
+   return;
+  }
+  const hit=hitRollNote(pt.x,pt.y,stage.w,stage.rollH,p,beat,stage.unit,stage.lo,activeHands,state);
+  const prevId=hoverNote?.id||null, nextId=hit?.id||null;
+  if(prevId!==nextId){
+   hoverNote=hit;
+   roll.style.cursor=hit?'pointer':'grab';
+   const rc=fitCanvas($('#falling'),stage.w,stage.rollH);
+   paintRoll(rc,stage.w,stage.rollH,p,beat,stage.unit,stage.lo,activeHands,{...state,hoverNoteId:nextId});
+   syncGhostNeedle();
+  }
+ };
+ const endDrag=e=>{
+  if(!rollDrag||rollDrag.id!==e.pointerId)return;
+  const d=rollDrag;rollDrag=null;
+  roll.classList.remove('scrubbing');
+  if(!d.moved&&d.hit){hoverNote=null;seek(d.hit.t,true);showRollPill()}
+  else if(d.moved){syncGhostNeedle()}
+ };
+ roll.onpointerup=endDrag;
+ roll.onpointercancel=endDrag;
+ roll.onpointerleave=()=>{
+  if(rollDrag||!hoverNote)return;
+  hoverNote=null;roll.style.cursor='grab';
+  if(stage&&$('#falling')){
+   const rc=fitCanvas($('#falling'),stage.w,stage.rollH);
+   paintRoll(rc,stage.w,stage.rollH,p,beat,stage.unit,stage.lo,activeHands,state);
+  }
+  syncGhostNeedle();
+ };
+ if(barTrack){
+  const scrubTrack=ev=>{
+   const r=barTrack.getBoundingClientRect();
+   const frac=clamp(1-(ev.clientY-r.top)/Math.max(1,r.height),0,1);
+   if(playing)stop();
+   const next=frac*p.total;
+   if(loop&&(next<startBeat()||next>=endBeat())){loop=null;syncControls()}
+   beat=next;hoverNote=null;
+   if(practice)resetTraining();
+   paint();showRollPill();
+  };
+  let trackDown=false;
+  barTrack.onpointerdown=e=>{e.stopPropagation();trackDown=true;barTrack.setPointerCapture(e.pointerId);scrubTrack(e)};
+  barTrack.onpointermove=e=>{if(trackDown)scrubTrack(e)};
+  barTrack.onpointerup=()=>{trackDown=false};
+  barTrack.onpointercancel=()=>{trackDown=false};
+ }
 }
 function buildStage(){
  const keys=$('#keys'),w=keys.clientWidth,keyH=keys.clientHeight,rollH=$('#roll').clientHeight,h=$('#keyboard').clientHeight;
@@ -253,7 +375,13 @@ function paint(){
  const on=new Map();current.forEach(n=>on.set(n.m,n.hand));for(const x of held.values())on.set(x.m,x.wrong?'wrong':x.match?'match':'free');
  for(const [m,el] of buttons){let a=on.get(m)||'';if(el.dataset.on!==a)el.dataset.on=a}
  const rc=fitCanvas($('#falling'),w,rollH);
- paintRoll(rc,w,rollH,p,t,unit,lo,activeHands,state);
+ paintRoll(rc,w,rollH,p,t,unit,lo,activeHands,{...state,hoverNoteId:hoverNote?.id||null});
+ const thumb=$('#rollThumb');
+ if(thumb&&p.total>0){
+  const pct=clamp(t/p.total,0,1);
+  thumb.style.bottom='calc('+(pct*100).toFixed(2)+'% - '+(pct*28).toFixed(1)+'px)';
+ }
+ syncGhostNeedle();
  const hc=fitCanvas($('#handLayer'),w,h);
  if(state.hands){
   const pL=activeHands.L?poseAt(frames.L,t,bps(),!playing):null;

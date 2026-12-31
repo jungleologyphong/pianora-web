@@ -702,4 +702,13 @@ button:disabled{opacity:.6}
 [data-theme="dark"] .midiInBtn.connected{color:#5ce0aa}
 [data-theme="dark"] #score.isScroll{background:#f7f6fb}
 
+/* === Scrollable / Scrubbable Falling Roll & Sheet Ghost-Needle Sync === */
+#roll{cursor:grab;touch-action:none}
+#roll.scrubbing{cursor:grabbing!important}
+#rollScroll{position:absolute;top:56px;bottom:10px;right:7px;width:12px;border-radius:99px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);z-index:5;cursor:pointer;backdrop-filter:blur(4px);transition:background .15s,width .15s}
+#rollScroll:hover{background:rgba(255,255,255,.22);width:14px}
+#rollThumb{position:absolute;left:1px;right:1px;height:28px;border-radius:99px;background:linear-gradient(180deg,#a78bfa,#56cbff);box-shadow:0 0 10px rgba(139,92,246,.75);pointer-events:none}
+#rollScrubPill{position:absolute;bottom:12px;left:14px;z-index:6;padding:5px 11px;border-radius:99px;background:rgba(16,18,38,.86);border:1px solid rgba(196,181,253,.45);color:#fff;font-size:.79rem;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.35)}
+#ghostNeedle{transition:opacity .12s}
+
 

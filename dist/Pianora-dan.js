@@ -617,7 +617,7 @@ function renderSystem(p,first,nBars,width,opts={}){
  }
 
  const focus=printed?'':'<rect id="activeBar" x="'+barX(first)+'" y="4" width="'+barW(first)+'" height="222" rx="5" fill="#f1edff" opacity=".68"/>';
- const needle=printed?'':'<g id="needle" color="#7651ef"><path d="M-5 26H5Q7 26 6 28L1.7 35Q0 37-1.7 35L-6 28Q-7 26-5 26" fill="currentColor"/>'+line(0,34,0,202,'currentColor',2.3)+'</g>';
+ const needle=printed?'':'<g id="needle" color="#7651ef"><path d="M-5 26H5Q7 26 6 28L1.7 35Q0 37-1.7 35L-6 28Q-7 26-5 26" fill="currentColor"/>'+line(0,34,0,202,'currentColor',2.3)+'</g><g id="ghostNeedle" color="#f59e0b" opacity="0" style="pointer-events:none"><line x1="0" y1="32" x2="0" y2="202" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/><circle cx="0" cy="28" r="3.5" fill="currentColor"/></g>';
  const svg='<svg class="score" style="--fnum:'+fingerFont+'px" xmlns="http://www.w3.org/2000/svg" viewBox="0 '+top+' '+width+' '+(bottom-top)+'" role="img" aria-label="Khuông nhạc, ô '+(first+1)+' đến '+end+'">'+focus+sheet+needle+overlaySvg+content+(printed?'':hits)+'</svg>';
  return {svg,x,barX,barW,first,end,base,size:barW(first)};
 }
@@ -939,26 +939,53 @@ function gradient(ctx,x,y,x2,y2,stops){
  const g=ctx.createLinearGradient(x,y,x2,y2);stops.forEach((s,i)=>g.addColorStop(i/(stops.length-1),s));return g;
 }
 function roundBox(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,Math.max(0,Math.min(w/2,h/2,r)));c.fill()}
-function paintRoll(ctx,w,h,p,beat,unit,lo,hands,opts){
- // Elongated falling-note UI scale: shows fewer beats vertically so every note bar is ~1.8x taller
- // and vastly easier to read while preserving 100% EXACT pitch, onset beat, and musical duration!
+function rollMetrics(w,h,opts){
  const scale=clamp(+(opts.noteScale||1.6),0.75,2.6);
  const baseSteps=w<600?5.2:5.8;
  const steps=baseSteps/scale;
  const step=h/steps;
+ return {scale,steps,step};
+}
+function hitRollNote(px,py,w,h,p,beat,unit,lo,hands,opts){
+ if(!opts?.fall||!p?.notes?.length)return null;
+ const {steps,step}=rollMetrics(w,h,opts);
+ const notes=p.notes.filter(n=>hands[n.hand]&&n.t+(n.realD??n.d)>beat&&n.t<beat+steps+.25);
+ for(let i=notes.length-1;i>=0;i--){
+  const n=notes[i];
+  const x=keyPos(n.m,lo)*unit, thick=Math.max(12,unit*(isBlack(n.m)?.60:.82));
+  const bottom=h-(n.t-beat)*step;
+  const dur=n.realD??n.d;
+  const gap=Math.min(dur*step*.10,3.5);
+  const height=Math.max(5,dur*step-gap);
+  const y=bottom-height, left=x-thick/2;
+  if(px>=left-2&&px<=left+thick+2&&py>=y-2&&py<=bottom+2)return n;
+ }
+ return null;
+}
+function paintRoll(ctx,w,h,p,beat,unit,lo,hands,opts){
+ // Elongated falling-note UI scale: shows fewer beats vertically so every note bar is ~1.8x taller
+ // and vastly easier to read while preserving 100% EXACT pitch, onset beat, and musical duration!
+ const {steps,step}=rollMetrics(w,h,opts);
  const notes=p.notes.filter(n=>hands[n.hand]&&n.t+(n.realD??n.d)>beat&&n.t<beat+steps+.25);
  ctx.save();
  for(let i=0;i<Math.round(w/unit);i++){
   ctx.fillStyle='rgba(198,202,255,.10)';ctx.fillRect(Math.round(i*unit),0,1,h);
  }
- // Horizontal beat grid lines for crystal-clear duration reading
+ // Horizontal beat grid lines + measure numbers for crystal-clear vertical scrolling & duration reading
  const firstBeat=Math.ceil(beat);
+ ctx.font='600 10.5px Inter, sans-serif';ctx.textAlign='left';ctx.textBaseline='bottom';
  for(let b=firstBeat;b<beat+steps+.25;b++){
   const gy=h-(b-beat)*step;
   const isBar=b%p.meter===0;
-  ctx.fillStyle=isBar?'rgba(218,210,255,.26)':'rgba(198,202,255,.09)';
+  ctx.fillStyle=isBar?'rgba(218,210,255,.32)':'rgba(198,202,255,.09)';
   ctx.fillRect(0,Math.round(gy),w,isBar?1.5:1);
+  if(isBar&&b>=0&&b<p.total&&gy>14&&gy<h-6){
+   const barNo=Math.round(b/p.meter)+1;
+   ctx.fillStyle='rgba(228,224,255,.68)';
+   ctx.fillText('Ô '+barNo,8,Math.round(gy)-2);
+  }
  }
+ const hoverId=opts.hoverNoteId||null;
  ctx.font='700 '+clamp(unit*.38,10.5,14.5)+'px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
  if(opts.fall)for(const n of notes){
   const x=keyPos(n.m,lo)*unit, thick=Math.max(12,unit*(isBlack(n.m)?.60:.82));
@@ -969,11 +996,12 @@ function paintRoll(ctx,w,h,p,beat,unit,lo,hands,opts){
   const height=Math.max(5,dur*step-gap);
   const y=bottom-height, left=x-thick/2;
   if(bottom<0)continue;
-  ctx.shadowColor=col;ctx.shadowBlur=11;
-  ctx.fillStyle=cyan?'#c2f2ff':'#e1ceff';roundBox(ctx,left,y,thick,height,6);
+  const isHover=hoverId&&n.id===hoverId;
+  ctx.shadowColor=isHover?'#fff':col;ctx.shadowBlur=isHover?16:11;
+  ctx.fillStyle=isHover?'#ffffff':(cyan?'#c2f2ff':'#e1ceff');roundBox(ctx,left,y,thick,height,6);
   ctx.shadowBlur=0;
   ctx.fillStyle=gradient(ctx,0,y,0,bottom,cyan?['#99e5ff','#52c8ff','#2aa6ec']:['#ccaaff','#ab81ff','#925dfe']);
-  roundBox(ctx,left+1,y+1,thick-2,height-2,5);
+  roundBox(ctx,left+(isHover?1.8:1),y+(isHover?1.8:1),thick-(isHover?3.6:2),height-(isHover?3.6:2),5);
   // Subtle crisp glossy highlight ridge along left side for 3D pill look
   if(thick>10&&height>10){
    ctx.fillStyle='rgba(255,255,255,.24)';
