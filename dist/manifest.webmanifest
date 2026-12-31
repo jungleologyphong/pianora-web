@@ -1,0 +1,19 @@
+{
+  "name": "Pianora – Phòng tập piano",
+  "short_name": "Pianora",
+  "description": "Tự học piano ngoại tuyến với 36 bài học, 36 bài luyện ngón, tiếng Yamaha/Kawai mã nguồn mở, bàn tay 3D/4D và chuyển đổi sheet nhạc tự động.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f8fc",
+  "theme_color": "#7146ed",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

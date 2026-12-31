@@ -1,0 +1,301 @@
+PIANORA  |  PHIÊN BẢN NÂNG CẤP NGOẠI TUYẾN & MÔ HÌNH MỞ
+======================================================
+
+CÁCH MỞ
+Mở thư mục ProjectChatGPT rồi nhấp đúp Pianora.html. Trình duyệt Chrome, Edge, Firefox hoặc Safari hiện đại có thể chạy trực tiếp mà không cần cài đặt hay mở máy chủ. Giữ toàn bộ tệp bắt đầu bằng Pianora ở cùng một thư mục.
+
+1. BỘ TIẾNG PIANO ĐA MÔ HÌNH (YAMAHA, KAWAI & OPEN SOURCE)
+- Bấm "Tiếng đàn" bên dưới bàn phím (hoặc biểu tượng loa → Tiếng đàn).
+- Tab "Yamaha / Kawai": 12 mô hình âm sắc được phối bằng bộ DSP vật lý Web Audio (cộng hưởng thùng đàn, độ mở nắp đàn, cộng hưởng dây đồng cảm, không gian vang phòng và pedal ngân Sustain):
+  * Yamaha: CFX Concert, C5 · Salamander, C7 Studio, U1 Upright.
+  * Kawai: Shigeru SK-EX, Grand · VCSL HD, GX-3 Salon, Upright KW · HD, Kawai Felt (nỉ êm).
+  * Khác: Steinway Model D, Grand Piano ngoại tuyến (TimGM6mb), Physical Model (DSP thuần).
+- Tab "Bộ mẫu mở HD": tải một lần và lưu offline vĩnh viễn trong IndexedDB:
+  * Yamaha C5 · Salamander Grand V3 (CC-BY 3.0, Alexander Holm) — ~1,9 MB (30 mẫu MP3).
+  * Kawai Upright KW · FreePats (CC0 1.0 Public Domain) — ~6,5 MB (16 mẫu FLAC).
+  * Kawai Grand · VCSL Player POV (CC0 1.0 Public Domain, Versilian Studios) — ~28 MB (11 mẫu WAV).
+- Nút "Ped" bên góc phải trên bàn phím dùng để bật/tắt Pedal ngân (Sustain) nhanh.
+- Tab "Mẫu riêng": nạp các tệp WAV/MP3/FLAC/OGG thu từng phím của bạn (ví dụ C4.wav, F#4.mp3, 60.wav).
+- Tab "Đàn USB MIDI": kết nối đàn Yamaha CLP-545 / Kawai thật qua cổng USB TO HOST.
+
+2. 36 BÀI HỌC + 36 BÀI LUYỆN NGÓN & RẢI HỢP ÂM
+- Vào mục "Bài học", chuyển qua lại giữa hai tab:
+  * "Lộ trình học (36)": 12 Cơ bản, 12 Trung cấp, 12 Nâng cao.
+  * "Luyện ngón & Rải hợp âm (36)": Hanon 1–6, gam trưởng/thứ/hòa âm/giai điệu/sắc thái, hợp âm ba & thế đảo, rải hợp âm 1–2 quãng tám, bảy át & giảm 7, Alberti Bass, Valse, mẫu Pop Ballad 1–5–8–9–10, Canon, quãng tám, tremolo, quãng ba song song, láy rền, đa nhịp 3:2 và Jazz voicing ii–V–I (maj9, m9, 13).
+- Thư viện gồm 74 bản nhạc, bài luyện ngón và tác phẩm cổ điển/nhạc trẻ (bổ sung Moonlight Sonata Op. 27 nº 2 với liên ba 4 dấu thăng, Menuet en Sol BWV Anh. 114, Greensleeves, Hoàng hôn trên sông, Dạ khúc dưới ánh sao, Ký ức mùa đông…).
+
+3. ĐỌC SHEET NHẠC PHỨC TẠP & MÔ PHỎNG BÀN TAY
+- Khuông nhạc hỗ trợ: đầy đủ khóa biểu từ 7 dấu giáng đến 7 dấu thăng, dấu hóa thăng/giáng/bình/thăng kép/giáng kép, tách đầu nốt quãng hai, chùm liên ba (tuplets), dấu nối ngân (ties), nhiều bè (multi-voice), 8va / 8vb, ký hiệu hợp âm (C, Dm7, Bb, G13…), sắc thái động học (dynamics), ký hiệu pedal (Ped. — *), phóng to/thu nhỏ khuông nhạc và tô màu ô nhịp khó.
+- Mô phỏng bàn tay có 3 chế độ (trong biểu tượng Cài đặt hiển thị): Tự nhiên + cổ tay, Trong suốt (dễ nhìn phím) và Chỉ chấm ngón. Hỗ trợ dịch độ sâu khi bấm phím đen, nghiêng cổ tay và lớp vẽ luồn ngón cái.
+
+4. THÊM SHEET NHẠC & TỰ CHUYỂN THÀNH BÀI LUYỆN TẬP
+- Vào "Thư viện" → "Thêm sheet nhạc" (hoặc kéo thả thẳng tệp vào trang):
+  * Hỗ trợ .musicxml / .xml (lên đến 800 ô nhịp, 24.000 nốt, đọc tie, tuplet, dấu lặp, pedal, hợp âm, nhiều bè), .mxl (MuseScore nén giải nén trực tiếp offline), .mid / .midi (đọc CC64 pedal, khóa biểu FF 59, tốc độ biến thiên) và .abc (tệp hoặc dán trực tiếp ký âm ABC Notation).
+  * Tự động phân tay, giải số ngón công thái học bằng quy hoạch động (DP), nhận diện giọng & hợp âm, chấm điểm độ khó từng ô nhịp, tô sáng ô khó và sinh "Kế hoạch tập" từng bước với nút bấm một chạm (Nghe / Tập / Lặp đoạn khó @ 60%–100% BPM).
+  * Tệp .pdf / ảnh sheet (.png, .jpg, .webp) có thể mở xem trực tiếp kèm hướng dẫn chuyển sang .mxl / .musicxml qua MuseScore hoặc Audiveris (miễn phí, mã nguồn mở) để đảm bảo chính xác tuyệt đối.
+
+5. CẤU TRÚC MÃ NGUỒN
+- Pianora.html: điểm khởi chạy và thứ tự nạp script ngoại tuyến.
+- Pianora.css: giao diện đáp ứng cho máy tính, máy tính bảng, điện thoại và bản in.
+- Pianora-nhac.js: bộ đọc ký âm mở rộng (dấu giáng, dấu thăng kép, liên ba, dấu nối, hợp âm), 15 bài học nền và kho tiểu phẩm gốc.
+- Pianora-luyen-ngon.js: 21 bài học mở rộng (tổng 36), 36 bài luyện ngón & rải hợp âm và các tác phẩm cổ điển/ballad mới.
+- Pianora-ngon.js: thuật toán gợi ý ngón DP, nhận diện hợp âm, ước tính giọng và bộ chuyển sheet nhạc thành bài luyện tập tự động.
+- Pianora-dan.js: bộ dựng khuông nhạc phức tạp, mô phỏng bàn tay nâng cao và bộ DSP vật lý PianoSound.
+- Pianora-xml.js: đọc/xuất MusicXML, giải nén .mxl, đọc ABC Notation và xem trước PDF/ảnh.
+- Pianora-midi.js: đọc tệp MIDI chuẩn (CC64 pedal, FF 59 khóa biểu) và tích hợp bộ tạo bài tập.
+- Pianora-piano.js: 16 mẫu Grand Piano ngoại tuyến từ TimGM6mb.
+- Pianora-am-thanh.js: quản lý 12 mô hình Yamaha/Kawai/Cổ điển, tải và lưu đệm bộ mẫu mở HD (Salamander, FreePats KW, VCSL) vào IndexedDB, mẫu riêng và cổng USB MIDI.
+- Pianora-app.js: điều hướng, phòng tập, kế hoạch tập tương tác, thư viện và tiến độ cục bộ.
+
+
+Inter
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Noto Music
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Noto
+Upstream-Contact: https://github.com/googlei18n/noto-fonts/issues
+ http://groups.google.com/group/noto-font
+Source: https://github.com/googlei18n/noto-fonts
+
+Files: *
+Copyright:
+  2010,2012-2020, Google Inc.
+  2015-2020, Google LLC.
+License-Grant:
+ This Font Software is licensed under the SIL Open Font License,
+ Version 1.1.
+License: OFL-1.1
+
+Files:
+ debian/*
+Copyright:
+  2013-2020, Jonas Smedegaard <dr@jones.dk>
+  2020, Purism, SPC
+  2013, Vasudev Kamath <kamathvasudev@gmail.com>
+License-Grant:
+ This program is free software;
+ you can redistribute it and/or modify it
+ under the terms of the GNU General Public License
+ as published by the Free Software Foundation;
+ either version 3, or (at your option) any later version.
+License: GPL-3+
+
+Files:
+ debian/NotoMono/NotoMono-Regular.ttf
+Copyright:
+  2007, Google Inc.
+License-Grant:
+ This Font Software is licensed under the SIL Open Font License,
+ Version 1.1.
+License: OFL-1.1
+
+License: OFL-1.1
+ PREAMBLE
+ .
+ The goals of the Open Font License (OFL) are to stimulate
+ worldwide development of collaborative font projects,
+ to support the font creation efforts
+ of academic and linguistic communities,
+ and to provide a free and open framework
+ in which fonts may be shared and improved
+ in partnership with others.
+ .
+ The OFL allows the licensed fonts to be used, studied,
+ modified and redistributed freely
+ as long as they are not sold by themselves.
+ The fonts, including any derivative works,
+ can be bundled, embedded,
+ redistributed and/or sold with any software
+ provided that any reserved names are not used
+ by derivative works.
+ The fonts and derivatives, however,
+ cannot be released under any other type of license.
+ The requirement for fonts to remain under this license
+ does not apply to any document
+ created using the fonts or their derivatives.
+ .
+ DEFINITIONS
+ .
+ "Font Software" refers to the set of files
+ released by the Copyright Holder(s) under this license
+ and clearly marked as such.
+ This may include source files, build scripts and documentation.
+ .
+ "Reserved Font Name" refers to any names specified as such
+ after the copyright statement(s).
+ .
+ "Original Version" refers to the collection
+ of Font Software components
+ as distributed by the Copyright Holder(s).
+ .
+ "Modified Version" refers to any derivative
+ made by adding to, deleting, or substituting --
+ in part or in whole --
+ any of the components of the Original Version,
+ by changing formats
+ or by porting the Font Software to a new environment.
+ .
+ "Author" refers to any designer, engineer, programmer,
+ technical writer or other person
+ who contributed to the Font Software.
+ .
+ PERMISSION & CONDITIONS
+ .
+ Permission is hereby granted, free of charge,
+ to any person obtaining a copy of the Font Software,
+ to use, study, copy, merge, embed, modify, redistribute,
+ and sell modified and unmodified copies of the Font Software,
+ subject to the following conditions:
+ .
+ 1) Neither the Font Software nor any of its individual components,
+ in Original or Modified Versions,
+ may be sold by itself.
+ .
+ 2) Original or Modified Versions of the Font Software
+ may be bundled, redistributed and/or sold with any software,
+ provided that each copy contains the above copyright notice
+ and this license.
+ These can be included either as stand-alone text files,
+ human-readable headers or in the appropriate
+ machine-readable metadata fields within text or binary files
+ as long as those fields can be easily viewed by the user.
+ .
+ 3) No Modified Version of the Font Software may use
+ the Reserved Font Name(s)
+ unless explicit written permission is granted
+ by the corresponding Copyright Holder.
+ This restriction only applies to the primary font name
+ as presented to the users.
+ .
+ 4) The name(s) of the Copyright Holder(s)
+ or the Author(s) of the Font Software
+ shall not be used to promote,
+ endorse or advertise any Modified Version,
+ except to acknowledge the contribution(s)
+ of the Copyright Holder(s) and the Author(s)
+ or with their explicit written permission.
+ .
+ 5) The Font Software,
+ modified or unmodified, in part or in whole,
+ must be distributed entirely under this license,
+ and must not be distributed under any other license.
+ The requirement for fonts to remain under this license
+ does not apply to any document
+ created using the Font Software.
+ .
+ TERMINATION
+ .
+ This license becomes null and void
+ if any of the above conditions are not met.
+ .
+ DISCLAIMER
+ .
+ THE FONT SOFTWARE IS PROVIDED "AS IS",
+ WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+ INCLUDING BUT NOT LIMITED TO
+ ANY WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+ OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT.
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
+ FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ INCLUDING ANY GENERAL, SPECIAL, INDIRECT,
+ INCIDENTAL, OR CONSEQUENTIAL DAMAGES,
+ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF THE USE OR INABILITY TO USE
+ THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+License: GPL-3+
+License-Reference: /usr/share/common-licenses/GPL-3

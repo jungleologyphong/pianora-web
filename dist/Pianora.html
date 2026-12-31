@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f7fc">
+<meta name="description" content="Học piano qua bản nhạc tương tác, phím đàn phát sáng và hướng dẫn ngón tay. Luyện từng tay, từng ô nhịp, từ cơ bản đến nâng cao.">
+<title>Pianora – Phòng tập piano</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgNDQgNDQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJhIiB4Mj0iLjgyIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzliNzJmZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzYzMzZkYiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IGZpbGw9InVybCgjYSkiIHdpZHRoPSI0NCIgaGVpZ2h0PSI0NCIgcng9IjEzIi8+PGcgZmlsbD0iI2ZmZiI+PHBhdGggZD0iTTggMTdxMC0yLjIgMi0zbDUtMS45VjMycTAgMi0yIDJoLTNxLTIgMC0yLTJaIi8+PHBhdGggZD0iTTE4LjUgMTEgMjUuNSA4LjVWMzJxMCAyLTIgMmgtM3EtMiAwLTItMloiLz48cGF0aCBkPSJNMjkgNy41IDMyIDYuNXE0LTEuMyA0IDN2MjIuNXEwIDItMiAyaC0zcS0yIDAtMi0yWiIvPjwvZz48ZyBmaWxsPSIjNzg0OWViIj48cmVjdCB4PSIxMy4xIiB5PSI5IiB3aWR0aD0iNy4xIiBoZWlnaHQ9IjE1LjUiIHJ4PSIxLjYiLz48cmVjdCB4PSIyMy44IiB5PSI2LjMiIHdpZHRoPSI3IiBoZWlnaHQ9IjE1LjUiIHJ4PSIxLjYiLz48L2c+PHBhdGggZD0iTTcgMTUuNCAzNyA0LjkiIHN0cm9rZT0iIzg3NTlmMSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+Cg==" type="image/svg+xml">
+
+<link rel="stylesheet" href="Pianora.css?v=dba8a8dabb">
+<link rel="stylesheet" href="Pianora-bia.css?v=dba8a8dabb">
+<link rel="stylesheet" href="Pianora-bia2.css?v=dba8a8dabb">
+
+
+<script src="Pianora-nhac.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-luyen-ngon.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-dan.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-hand.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-hand3d.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-ngon.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-xml.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-midi.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-piano.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-am-thanh.js?v=dba8a8dabb" defer></script>
+<script src="Pianora-app.js?v=dba8a8dabb" defer></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:title" content="Pianora – Phòng tập piano">
+<meta property="og:description" content="36 bài học, 36 bài luyện ngón & rải hợp âm, âm thanh Yamaha/Kawai mã nguồn mở, mô phỏng tay WebGL 3D/4D và nhập sheet MusicXML/MXL/MIDI/ABC.">
+<meta property="og:type" content="website">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pianora">
+</head>
+<body>
+<header id="header"></header>
+<main id="main"></main>
+<div id="overlay"></div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="printArea"></div>
+<script>
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=dba8a8dabb').catch(() => {}));
+}
+</script>
+</body>
+</html>

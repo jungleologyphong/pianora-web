@@ -1,0 +1,10 @@
+{
+  "name": "pianora-piano-studio",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Pianora – Web app tự học piano ngoại tuyến với 36 bài học, 36 bài luyện ngón, mô hình âm thanh Yamaha/Kawai mã nguồn mở, bàn tay WebGL 3D/4D và chuyển đổi sheet nhạc tự động.",
+  "scripts": {
+    "build": "node build-web.mjs",
+    "preview": "python3 -m http.server 8765 --directory dist"
+  }
+}
