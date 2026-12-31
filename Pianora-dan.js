@@ -172,8 +172,10 @@ function renderSystem(p,first,nBars,width,opts={}){
  const hasEndings=p.endings&&p.endings.some(e=>e.bar>=first&&e.bar<end);
  const hasNav=p.navMarks&&p.navMarks.some(nm=>nm.bar>=first&&nm.bar<end);
  const hasMemo=p.memos&&Object.keys(p.memos).some(b=>+b>=first&&+b<end);
+ const hasLyrics=p.notes.some(n=>n.lyric&&n.t>=first*p.meter&&n.t<end*p.meter);
  const hasHotspots=opts.hotspots&&opts.hotspots.length;
  let top=(hasNav||hasMemo)?-44:(hasChords||hasTempoHead||hasEndings)?-34:-6, bottom=hasPedals?256:228;
+ if(hasLyrics)bottom=Math.max(bottom,252);
 
  // Check 8va / 8vb octave shift recommendations per hand (skip for printed sheets unless extreme >3 ledger lines!)
  const barOctR=new Map(), barOctL=new Map();
@@ -266,6 +268,12 @@ function renderSystem(p,first,nBars,width,opts={}){
   }
   if(barOctR.get(i))overlaySvg+='<g class="octMark" fill="'+ink+'" stroke="'+ink+'"><text x="'+(bx+8)+'" y="22" font-size="11" font-weight="700" font-style="italic">8va</text><path d="M'+(bx+30)+' 18H'+(xx-6)+'V25" fill="none" stroke-dasharray="3 3" stroke-width="1"/></g>';
   if(barOctL.get(i))overlaySvg+='<g class="octMark" fill="'+ink+'" stroke="'+ink+'"><text x="'+(bx+8)+'" y="214" font-size="11" font-weight="700" font-style="italic">8vb</text><path d="M'+(bx+30)+' 210H'+(xx-6)+'V203" fill="none" stroke-dasharray="3 3" stroke-width="1"/></g>';
+  // Mid-piece key signature change notice
+  const kc=p.keyChanges?.find(k=>k.bar===i);
+  if(kc){
+   const kLbl=typeof keyNameFromFifths==='function'?keyNameFromFifths(kc.fifths,'major'):'';
+   if(kLbl)overlaySvg+=svgText(bx+4,Math.min(top+28,12),'♪ '+escapeXMLSafe(kLbl),'keyChangeMark','#0b689b','start');
+  }
   const starts=[...new Set(groups.filter(g=>g.bar===i).map(g=>g.t))].sort((a,b)=>a-b);
   for(let k=0;k<starts.length;k++){
    const t=starts[k], left=k===0?bx:(x(starts[k-1])+x(t))/2;
@@ -296,7 +304,7 @@ function renderSystem(p,first,nBars,width,opts={}){
    const minBassY=barBassNotes.length?Math.min(...barBassNotes.map(n=>noteYByW(spelledStep(n,fifths).w,'L'))):165;
    const maxTrebleY=barTrebleNotes.length?Math.max(...barTrebleNotes.map(n=>noteYByW(spelledStep(n,fifths).w,'R'))):69;
    const hasDynHere=p.dynamics&&p.dynamics.some(d=>d.t>=s-.1&&d.t<=e+.1);
-   const blockedMid=(minBassY<132)||(maxTrebleY>106)||(hasDynHere&&minBassY<138);
+   const blockedMid=hasLyrics||(minBassY<132)||(maxTrebleY>106)||(hasDynHere&&minBassY<138);
    const py=blockedMid?238:(hasDynHere?131:126);
    const showText=pd.t>=first*p.meter-.01;
    overlaySvg+='<g class="pedMark" fill="'+ink+'" stroke="'+ink+'">'
@@ -510,6 +518,16 @@ function renderSystem(p,first,nBars,width,opts={}){
        }
        if(n.accent&&k===sortedNs.length-1)content+=svgText(xx+dx,up?maxY+16:minY-11,'>','artic','currentColor');
        if(n.fermata&&k===sortedNs.length-1)content+=svgText(xx,Math.min(minY-12,center-36),'𝄐','artic','currentColor');
+       // Optional inline note name labels for sight-reading learners (off | vn | en)
+       if(opts.noteLabels&&opts.noteLabels!=='off'){
+        const lblTxt=noteName(n.m,false,opts.noteLabels==='en'?'en':'vn',n.preferFlat||fifths<0);
+        const ly=hand==='R'?(py+(up?13:-10)):(py+(up?13:-10));
+        overlaySvg+=svgText(xx+dx,ly,escapeXMLSafe(lblTxt),'noteNameLbl',color[hand]);
+       }
+       // Lyrics (<lyric><text>) rendered cleanly beneath treble staff
+       if(n.lyric&&hand==='R'&&k===0){
+        overlaySvg+=svgText(xx,119,escapeXMLSafe(n.lyric),'lyricLbl','#2c2d42');
+       }
        noteCenters.set(hand+':'+n.m+':'+g.t,{x:xx+dx,y:py,up,t:g.t,end:g.t+g.d,tie:n.tie||g.tie});
       }
       content+='</g>';
@@ -613,12 +631,19 @@ function measuresPerRow(p,w){
 }
 function sheetMarkup(p,print=false){
  const n=measuresPerRow(p,1060),rows=[];
- const hotspots=p.plan?.hotspots||[];
- // Classic publication header inside paper view
  const head='<div class="paperHeader"><h2>'+escapeXMLSafe(p.title)+'</h2><div class="paperComposer">'+escapeXMLSafe(p.composer||'')+'</div></div>';
  rows.push(head);
  for(let b=0;b<p.bars;b+=n)rows.push('<div class="paper-row">'+renderSystem(p,b,n,1060,{printed:print||true,showTempo:b===0,hotspots:[]}).svg+'</div>');
  return rows.join('');
+}
+function fullSheetMarkup(p,width,opts={}){
+ const n=measuresPerRow(p,width),rows=[];
+ for(let b=0;b<p.bars;b+=n){
+  const raw=renderSystem(p,b,n,width,{...opts,showTempo:b===0}).svg;
+  const sized=raw.replace('<svg class="score"','<svg class="score" width="100%" style="width:100%;height:auto;display:block;position:static"');
+  rows.push('<div class="scrollRow" style="width:100%;display:block" data-first="'+b+'" data-end="'+Math.min(p.bars,b+n)+'">'+sized+'</div>');
+ }
+ return '<div class="scrollSheet" style="width:100%;display:block">'+rows.join('')+'</div>';
 }
 
 'use strict';

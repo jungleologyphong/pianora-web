@@ -1,10 +1,41 @@
 'use strict';
 // Local sheet importer/exporter: supports uncompressed MusicXML (.musicxml/.xml),
 // compressed MusicXML (.mxl) via pure-JS ZIP + DecompressionStream,
-// ABC Notation (.abc or pasted text), and automatic conversion to a guided Pianora Lesson.
+// ABC Notation (.abc or pasted text), grace notes, hairpins, slurs, lyrics,
+// repeat/volta markers, nav marks, mid-piece key changes, and IndexedDB storage.
 // Nothing leaves the user's computer.
 
 const localScoresKey='pianora-sheets-v1';
+const sheetIdbName='pianora-sheets-db';
+function sheetIdb(task,value){
+ return new Promise((resolve,reject)=>{
+  let req;
+  try{req=indexedDB.open(sheetIdbName,1)}catch(e){reject(e);return}
+  req.onupgradeneeded=()=>req.result.createObjectStore('sheets',{keyPath:'id'});
+  req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Bộ nhớ đang bận.'));
+  req.onsuccess=()=>{
+   const db=req.result;
+   try{
+    const tx=db.transaction('sheets',task==='getAll'?'readonly':'readwrite');
+    const st=tx.objectStore('sheets');
+    const op=task==='getAll'?st.getAll():st[task](value);
+    tx.oncomplete=()=>{db.close();resolve(op.result)};
+    tx.onabort=tx.onerror=()=>{db.close();reject(tx.error)};
+   }catch(e){db.close();reject(e)}
+  };
+ });
+}
+async function persistSheetRecord(rec){
+ try{await sheetIdb('put',rec);return true}catch{}
+ try{
+  const list=[...getStoredSheets().filter(x=>x.id!==rec.id),rec];
+  localStorage.setItem(localScoresKey,JSON.stringify(list));return true;
+ }catch{return false}
+}
+async function removeSheetRecord(id){
+ try{await sheetIdb('delete',id)}catch{}
+ try{localStorage.setItem(localScoresKey,JSON.stringify(getStoredSheets().filter(r=>r.id!==id)))}catch{}
+}
 function plainText(t,def){
  return (t||'').replace(/[<>"'&\u0000-\u001F]/g,' ').replace(/\s+/g,' ').trim().slice(0,95)||def;
 }
@@ -45,6 +76,7 @@ function makeMusicXML(q){
       if(n.stacc)xml+='<articulations><staccato/></articulations>';
       if(n.accent)xml+='<articulations><accent/></articulations>';
       xml+='</notations>';
+      if(n.lyric)xml+='<lyric><text>'+escapeXML(n.lyric)+'</text></lyric>';
      }
      xml+='</note>';
     });
@@ -160,10 +192,11 @@ function parseMusicXML(text,id,opts={}){
  const rawBars=Math.max(...chosenParts.map(e=>e.querySelectorAll('measure').length));
  if(rawBars<1||rawBars>800)throw Error('Hỗ trợ bản nhạc từ 1 đến 800 ô nhịp (hiện có '+rawBars+').');
 
- // Detect repeats & endings on primary part to optionally unroll linearly
+ // Optionally unroll repeats OR preserve repeat barlines + 1st/2nd volta brackets visually!
  const primaryMeasures=[...chosenParts[0].querySelectorAll('measure')];
  const order=[];
- if(opts.unrollRepeats!==false && rawBars<=220){
+ const unroll=opts.unrollRepeats!==undefined?opts.unrollRepeats:(rawBars<=120);
+ if(unroll && rawBars<=220){
   let repeatStart=0, skipEnding1=false, pass=0;
   for(let i=0;i<primaryMeasures.length;i++){
    const m=primaryMeasures[i];
@@ -183,6 +216,19 @@ function parseMusicXML(text,id,opts={}){
   for(let i=0;i<rawBars;i++)order.push(i);
  }
  const bars=order.length;
+ const barMeta={}, endings=[];
+ if(!unroll){
+  order.forEach((srcIdx,bar)=>{
+   const m=primaryMeasures[srcIdx];if(!m)return;
+   const bls=[...m.querySelectorAll('barline')];
+   if(bls.some(b=>b.querySelector('repeat[direction="forward"]')))barMeta[bar]={...(barMeta[bar]||{}),repeatStart:true};
+   if(bls.some(b=>b.querySelector('repeat[direction="backward"]')))barMeta[bar]={...(barMeta[bar]||{}),repeatEnd:true};
+   const endEl=bls.map(b=>b.querySelector('ending')).find(Boolean);
+   if(endEl&&endEl.getAttribute('type')==='start'){
+    endings.push({bar,len:1,num:(endEl.getAttribute('number')||'1')+'.'});
+   }
+  });
+ }
  const title=plainText(get(xml,'work-title')||get(xml,'movement-title'),'Bản nhạc của tôi');
  const composer=plainText(get(xml,'creator[type="composer"]'),'Bản nhạc cá nhân');
  const initSoundTempo=+xml.querySelector('sound[tempo]')?.getAttribute('tempo')||0;
@@ -191,9 +237,12 @@ function parseMusicXML(text,id,opts={}){
  const mode=get(xml,'attributes key mode')==='minor'?'minor':'major';
  const key=keyNameFromFifths(fifths,mode);
 
- const notes=[], groups=[], groupMap=new Map(), chords=[], dynamics=[], pedals=[];
+ const notes=[], groups=[], groupMap=new Map(), chords=[], dynamics=[], pedals=[], hairpins=[], slurs=[], navMarks=[];
+ const keyChanges=[];
  const changes=[{t:0,bpm,seconds:0}];
- let lastTempoBpm=bpm, poly=false, pedalDown=null;
+ let lastTempoBpm=bpm, poly=false, pedalDown=null, openWedge=null, tempoText='';
+ const openSlurs=new Map(); // hand+number -> startT
+ const pendingGrace=new Map(); // hand -> MIDI pitch
  const fixed=n=>Math.round(n*100000)/100000;
  const openTies=new Map(); // hand+pitch -> active note object
 
@@ -213,6 +262,11 @@ function parseMusicXML(text,id,opts={}){
       const b=+get(mt,'beats'), d=+get(mt,'beat-type');
       if(b>0&&d>0){curMeter=b;curDen=d}
      }
+     const kf=el.querySelector('key fifths');
+     if(kf&&partIndex===0&&bar>0){
+      const nf=parseInt(kf.textContent,10);
+      if(Number.isFinite(nf))keyChanges.push({bar,fifths:nf});
+     }
      continue;
     }
     if(el.localName==='direction'){
@@ -224,6 +278,24 @@ function parseMusicXML(text,id,opts={}){
        const prev=changes.at(-1);
        changes.push({t:tPos,bpm:nb,seconds:prev.seconds+(tPos-prev.t)*60/prev.bpm});
        lastTempoBpm=nb;
+      }
+     }
+     const wordsEl=el.querySelector('words');
+     if(wordsEl&&partIndex===0){
+      const wt=wordsEl.textContent.trim();
+      if(wt){
+       if(/^(D\.C\.|D\.S\.|Fine|Coda|To Coda)/i.test(wt))navMarks.push({bar,mark:wt.slice(0,22)});
+       else if(!tempoText&&bar===0)tempoText=wt.slice(0,32);
+      }
+     }
+     const wedgeEl=el.querySelector('wedge');
+     if(wedgeEl&&partIndex===0){
+      const wType=wedgeEl.getAttribute('type'), tPos=fixed(bar*meter+cursor);
+      if(wType==='crescendo'||wType==='diminuendo'){
+       openWedge={t:tPos,type:wType==='crescendo'?'cresc':'dim'};
+      }else if(wType==='stop'&&openWedge){
+       if(tPos>openWedge.t+0.2)hairpins.push({t:openWedge.t,end:tPos,type:openWedge.type});
+       openWedge=null;
       }
      }
      const dynEl=el.querySelector('dynamics > *');
@@ -259,7 +331,16 @@ function parseMusicXML(text,id,opts={}){
     if(el.localName==='backup'){cursor=Math.max(0,cursor-d);continue}
     if(el.localName==='forward'){cursor+=d;continue}
     if(el.localName!=='note')continue;
-    if(el.querySelector('grace'))continue; // skip grace note timing disruption
+    if(el.querySelector('grace')){
+     // Capture acciaccatura / appoggiatura pitch to attach onto the next principal note!
+     const gStep=get(el,'pitch step'), gOct=+get(el,'pitch octave'), gAlt=+get(el,'pitch alter')||0;
+     if(gStep in pitchClass){
+      const gm=12*(gOct+1)+pitchClass[gStep]+gAlt;
+      const gHand=(chosenParts.length===2?partIndex===1:get(el,'staff')==='2')?'L':'R';
+      if(gm>=21&&gm<=108)pendingGrace.set(gHand,gm);
+     }
+     continue;
+    }
     if(d<=0)continue;
     const isChord=!!el.querySelector('chord');
     const offset=isChord?last:cursor;
@@ -287,10 +368,21 @@ function parseMusicXML(text,id,opts={}){
     const m=12*(oct+1)+pitchClass[step]+alter;
     if(!Number.isInteger(m)||m<21||m>108)continue;
 
-    // Articulations
+    // Articulations, lyrics & slurs
     const stacc=!!el.querySelector('notations articulations staccato');
     const accent=!!el.querySelector('notations articulations accent');
     const fermata=!!el.querySelector('notations fermata');
+    const lyricTxt=get(el,'lyric text').slice(0,22);
+    const slurEl=el.querySelector('notations slur');
+    if(slurEl){
+     const sKey=hand+':'+(slurEl.getAttribute('number')||'1');
+     const sType=slurEl.getAttribute('type');
+     if(sType==='start')openSlurs.set(sKey,t);
+     else if(sType==='stop'&&openSlurs.has(sKey)){
+      const sFrom=openSlurs.get(sKey);openSlurs.delete(sKey);
+      if(t>sFrom+0.25&&slurs.length<400)slurs.push({fromT:sFrom,toT:t,hand});
+     }
+    }
     const tieEls=[...el.querySelectorAll('tie')];
     const tieStart=tieEls.some(te=>te.getAttribute('type')==='start');
     const tieStop=tieEls.some(te=>te.getAttribute('type')==='stop');
@@ -308,6 +400,8 @@ function parseMusicXML(text,id,opts={}){
      m,f,t,d:effD,hand,voice,id:'u'+notes.length,
      stepLetter:step,stepOct:oct,stepAlter:alter,preferFlat:alter<0
     };
+    if(pendingGrace.has(hand)){item.gracePitch=pendingGrace.get(hand);pendingGrace.delete(hand)}
+    if(lyricTxt&&!isChord)item.lyric=lyricTxt;
     if(stacc)item.stacc=true;
     if(accent)item.accent=true;
     if(fermata)item.fermata=true;
@@ -352,7 +446,9 @@ function parseMusicXML(text,id,opts={}){
  const obj={
   id,title,composer,level:0,genre:'Của tôi',local:true,key,fifths,bars,total:bars*meter,
   meter,den,notes,groups,steps:[...new Set(notes.map(n=>n.t))],
-  chords:dedupChords,dynamics,pedals,source,cover:8,bpm,
+  chords:dedupChords,dynamics,pedals,hairpins,slurs,navMarks,barMeta,endings,
+  tempoText:tempoText||undefined,keyChanges:keyChanges.length?keyChanges:undefined,
+  source,cover:8,bpm,
   changes:changes.length>1?changes:undefined,raw:text
  };
  if(typeof PianoraCoach!=='undefined')PianoraCoach.convertToLesson(obj);
@@ -509,13 +605,26 @@ function parseABC(text,id='local-'+Date.now()){
  return obj;
 }
 
-function loadMyScores(){
+async function loadMyScores(){
+ // Load from localStorage first (instant fallback), then IndexedDB (unlimited large MXL/MusicXML storage!)
+ const seen=new Set();
  for(const saved of getStoredSheets()){
   try{
+   if(byId[saved.id]||seen.has(saved.id))continue;
    const obj=saved.abc?parseABC(saved.abc,saved.id):parseMusicXML(saved.xml,saved.id);
-   byId[saved.id]=obj;library.push(obj);
+   byId[saved.id]=obj;library.push(obj);seen.add(saved.id);
   }catch{}
  }
+ try{
+  const idbList=await sheetIdb('getAll');
+  for(const saved of (idbList||[])){
+   try{
+    if(!saved?.id||byId[saved.id]||seen.has(saved.id))continue;
+    const obj=saved.abc?parseABC(saved.abc,saved.id):parseMusicXML(saved.xml,saved.id);
+    byId[saved.id]=obj;library.push(obj);seen.add(saved.id);
+   }catch{}
+  }
+ }catch{}
 }
 
 async function importSheet(file){
@@ -532,8 +641,7 @@ async function importSheet(file){
    const abc=await file.text(), id='local-'+Date.now();
    const obj=parseABC(abc,id);
    byId[id]=obj;library.push(obj);
-   let retained=true;
-   try{localStorage.setItem(localScoresKey,JSON.stringify([...getStoredSheets(),{id,abc}]))}catch{retained=false}
+   const retained=await persistSheetRecord({id,abc});
    openPiece(id);
    toast(retained?'Đã chuyển ABC thành bài luyện tập trong Của tôi!':'Đã mở tạm thời (bộ nhớ đầy).');
    return;
@@ -544,10 +652,9 @@ async function importSheet(file){
   const existing=library.find(z=>z.raw===xml);
   if(existing){openPiece(existing.id);toast('Đã mở lại bản nhạc có trong thư viện.');return}
   const obj=parseMusicXML(xml,id);byId[id]=obj;library.push(obj);
-  let retained=true;
-  try{localStorage.setItem(localScoresKey,JSON.stringify([...getStoredSheets(),{id,xml}]))}catch{retained=false}
+  const retained=await persistSheetRecord({id,xml});
   openPiece(id);
-  toast(retained?'Đã thêm & tự chuyển “'+obj.title+'” thành bài luyện tập!':'Đã mở tạm thời. Bộ nhớ trình duyệt đã đầy.');
+  toast(retained?'Đã thêm & tự chuyển “'+obj.title+'” thành bài luyện tập (lưu ngoại tuyến)!':'Đã mở tạm thời. Bộ nhớ trình duyệt đã đầy.');
  }catch(e){dialog('Chưa mở được bản nhạc','<p>'+escapeHtml(e.message)+'</p>',action('close','Đã hiểu'))}
 }
 
@@ -556,8 +663,7 @@ async function importABCString(text){
   const id='local-'+Date.now();
   const obj=parseABC(text,id);
   byId[id]=obj;library.push(obj);
-  let retained=true;
-  try{localStorage.setItem(localScoresKey,JSON.stringify([...getStoredSheets(),{id,abc:text}]))}catch{retained=false}
+  const retained=await persistSheetRecord({id,abc:text});
   openPiece(id);
   toast(retained?'Đã chuyển bản ABC thành bài luyện tập!':'Đã mở tạm thời (bộ nhớ đầy).');
  }catch(e){
@@ -580,9 +686,9 @@ function openReferenceSheetModal(file){
   action('import','Chọn tệp MusicXML / MXL / MIDI','add','')+action('close','Đóng'),'sheet-dialog');
 }
 
-function removeSheet(obj){
+async function removeSheet(obj){
  if(!obj.local)return;
- try{localStorage.setItem(localScoresKey,JSON.stringify(getStoredSheets().filter(r=>r.id!==obj.id)))}catch{toast('Không thể cập nhật bộ nhớ trình duyệt.');return}
+ await removeSheetRecord(obj.id);
  state.saved=state.saved.filter(id=>id!==obj.id);
  if(state.last===obj.id)state.last='joy';
  if(p===obj)p=byId.joy;

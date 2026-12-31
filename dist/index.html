@@ -8,24 +8,25 @@
 <title>Pianora – Phòng tập piano</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgNDQgNDQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJhIiB4Mj0iLjgyIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzliNzJmZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzYzMzZkYiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IGZpbGw9InVybCgjYSkiIHdpZHRoPSI0NCIgaGVpZ2h0PSI0NCIgcng9IjEzIi8+PGcgZmlsbD0iI2ZmZiI+PHBhdGggZD0iTTggMTdxMC0yLjIgMi0zbDUtMS45VjMycTAgMi0yIDJoLTNxLTIgMC0yLTJaIi8+PHBhdGggZD0iTTE4LjUgMTEgMjUuNSA4LjVWMzJxMCAyLTIgMmgtM3EtMiAwLTItMloiLz48cGF0aCBkPSJNMjkgNy41IDMyIDYuNXE0LTEuMyA0IDN2MjIuNXEwIDItMiAyaC0zcS0yIDAtMi0yWiIvPjwvZz48ZyBmaWxsPSIjNzg0OWViIj48cmVjdCB4PSIxMy4xIiB5PSI5IiB3aWR0aD0iNy4xIiBoZWlnaHQ9IjE1LjUiIHJ4PSIxLjYiLz48cmVjdCB4PSIyMy44IiB5PSI2LjMiIHdpZHRoPSI3IiBoZWlnaHQ9IjE1LjUiIHJ4PSIxLjYiLz48L2c+PHBhdGggZD0iTTcgMTUuNCAzNyA0LjkiIHN0cm9rZT0iIzg3NTlmMSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+Cg==" type="image/svg+xml">
 
-<link rel="stylesheet" href="Pianora.css?v=2b48e20d9c">
-<link rel="stylesheet" href="Pianora-bia.css?v=2b48e20d9c">
-<link rel="stylesheet" href="Pianora-bia2.css?v=2b48e20d9c">
+<link rel="stylesheet" href="Pianora.css?v=f58201dc81">
+<link rel="stylesheet" href="Pianora-bia.css?v=f58201dc81">
+<link rel="stylesheet" href="Pianora-bia2.css?v=f58201dc81">
 
 
-<script src="Pianora-nhac.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-luyen-ngon.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-dan.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-hand.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-hand3d.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-ngon.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-xml.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-midi.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-tools.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-lab.js?v=2b48e20d9c" defer></script>
+<script src="Pianora-nhac.js?v=f58201dc81" defer></script>
+<script src="Pianora-luyen-ngon.js?v=f58201dc81" defer></script>
+<script src="Pianora-dan.js?v=f58201dc81" defer></script>
+<script src="Pianora-hand.js?v=f58201dc81" defer></script>
+<script src="Pianora-hand3d.js?v=f58201dc81" defer></script>
+<script src="Pianora-ngon.js?v=f58201dc81" defer></script>
+<script src="Pianora-xml.js?v=f58201dc81" defer></script>
+<script src="Pianora-midi.js?v=f58201dc81" defer></script>
+<script src="Pianora-tools.js?v=f58201dc81" defer></script>
+<script src="Pianora-learn.js?v=f58201dc81" defer></script>
+<script src="Pianora-lab.js?v=f58201dc81" defer></script>
 
-<script src="Pianora-am-thanh.js?v=2b48e20d9c" defer></script>
-<script src="Pianora-app.js?v=2b48e20d9c" defer></script>
+<script src="Pianora-am-thanh.js?v=f58201dc81" defer></script>
+<script src="Pianora-app.js?v=f58201dc81" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta property="og:title" content="Pianora – Phòng tập piano">
 <meta property="og:description" content="36 bài học, 36 bài luyện ngón & rải hợp âm, âm thanh Yamaha/Kawai mã nguồn mở, mô phỏng tay WebGL 3D/4D và nhập sheet MusicXML/MXL/MIDI/ABC.">
@@ -45,7 +46,7 @@
 (function(){
   function loadBank(){
     var s=document.createElement('script');
-    s.src='Pianora-piano.js?v=2b48e20d9c';
+    s.src='Pianora-piano.js?v=f58201dc81';
     s.async=true;
     s.onload=function(){window.dispatchEvent(new Event('pianora-bank-ready'));};
     document.head.appendChild(s);
@@ -56,7 +57,7 @@
   });
 })();
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=2b48e20d9c').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=f58201dc81').catch(() => {}));
 }
 </script>
 </body>

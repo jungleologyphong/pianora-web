@@ -19,6 +19,7 @@ const assets = [
   'Pianora-xml.js',
   'Pianora-midi.js',
   'Pianora-tools.js',
+  'Pianora-learn.js',
   'Pianora-lab.js',
   'Pianora-piano.js',
   'Pianora-am-thanh.js',

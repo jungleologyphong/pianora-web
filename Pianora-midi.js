@@ -149,15 +149,16 @@ function smartSnapBeat(v,den){
 
 function midiPiece(mid,config,id,raw){
  const {ppq,meter,den}=mid, unit=den/(ppq*4);
- // Support 'auto' (smart 1/32 + triplet), '16th', or 'raw'
+ // Support 'auto' (smart 1/32 + triplet), '16th', '8th', or 'raw'
  const qMode=config.quantMode||(config.snap?'16th':'auto');
- const quant16=den/16;
+ const quant16=den/16, quant8=den/8;
  const quantFn=v=>{
+  if(qMode==='8th')return Math.round(v/quant8)*quant8;
   if(qMode==='16th')return Math.round(v/quant16)*quant16;
   if(qMode==='auto')return smartSnapBeat(v,den);
   return Math.round(v*1e5)/1e5;
  };
- const minD=qMode==='raw'?.01:(qMode==='16th'?quant16:den/32);
+ const minD=qMode==='raw'?.01:(qMode==='8th'?quant8:qMode==='16th'?quant16:den/32);
  const splitLine=config.split??60;
  const useDynamicSplit=config.splitMode==='dynamic'||(config.splitMode!=='fixed'&&Object.values(config.modes||{}).includes('split'));
  // Precompute dynamic contour split threshold per onset (sliding-window median + large-gap contour!)
@@ -211,8 +212,11 @@ function midiPiece(mid,config,id,raw){
 
  const notes=[], unique=new Map();
  const chordTol=qMode==='raw'?0.03:0.005;
+ const minGlitchBeats=0.025;
  for(let idx=0;idx<enabled.length;idx++){
   const n=enabled[idx];
+  const rawD=(n.end-n.start)*unit;
+  if(qMode!=='raw'&&rawD<minGlitchBeats&&enabled.length>20)continue; // strip stray MIDI micro-glitches
   const rawT=n.start*unit-barOffset, rawEnd=n.end*unit-barOffset;
   let t=quantFn(rawT), end=quantFn(rawEnd);
   if(end<=t)end=t+minD;
@@ -374,8 +378,8 @@ function midiPiece(mid,config,id,raw){
  const tempoSym=den===8?'♪':'♩';
  const tempoText=tempoSym+' = '+Math.round(changes[0].bpm);
  const source='Tệp MIDI cá nhân · đã tự chuyển thành bài luyện tập & khắc nốt chuẩn. '
-  +(useDynamicSplit?'Tách 2 tay thông minh theo đường giai điệu động. ':'')
-  +(qMode==='auto'?'Lượng tử hóa thông minh (1/32 + liên ba). ':qMode==='16th'?'Làm tròn móc kép (1/16). ':'Giữ nguyên thời điểm MIDI gốc. ')
+  +(useDynamicSplit?'Tách 2 tay thông minh theo đường giai điệu động. ':'Cắt tay cố định tại '+noteName(splitLine,true)+'. ')
+  +(qMode==='auto'?'Lượng tử hóa thông minh (1/32 + liên ba). ':qMode==='8th'?'Làm tròn móc đơn (1/8) dễ đọc. ':qMode==='16th'?'Làm tròn móc kép (1/16). ':'Giữ nguyên thời điểm MIDI gốc. ')
   +(autoPedal?'Gợi ý '+pedals.length+' đoạn Pedal theo phách trầm. ':pedals.length?'Đã đọc '+pedals.length+' đoạn Pedal CC64. ':'')
   +(wide?'Có hợp âm > 5 nốt trên một tay. ':'')
   +(mid.change?'Dùng số chỉ nhịp đầu tiên. ':'')
@@ -450,50 +454,113 @@ async function restoreMIDI(){
   }catch{}
  }
 }
-let pendingMidi=null;
+let pendingMidi=null, editingMidiId=null;
+function trackRangeLabel(mid,partId){
+ const ns=mid.notes.filter(n=>n.id===partId);
+ if(!ns.length)return '';
+ const lo=Math.min(...ns.map(n=>n.m)), hi=Math.max(...ns.map(n=>n.m));
+ return noteName(lo,true,'en')+'–'+noteName(hi,true,'en');
+}
+function openMidiConfigDialog(mid,bytes,initConfig,existingId=null){
+ editingMidiId=existingId;
+ pendingMidi={mid,bytes};
+ const modes=initConfig.modes||defaultAssignments(mid);
+ const splitMode=initConfig.splitMode||'dynamic';
+ const splitVal=initConfig.split??60;
+ const qMode=initConfig.quantMode||'auto';
+ const opts=[['split','Chia 2 tay'],['L','Tay trái'],['R','Tay phải'],['off','Bỏ qua']];
+ dialog(existingId?'Cấu hình lại MIDI · '+escapeHtml(initConfig.title):'Thêm MIDI vào thư viện',
+  '<div class="mid-meta">MIDI '+mid.format+' · '+mid.notes.length.toLocaleString('vi-VN')+' nốt · '+mid.meter+'/'+mid.den+' · '+Math.round(mid.bpm)+' BPM'+(mid.pedalsRaw?.length?' · Pedal CC64':'')+'</div>'+
+  '<label class="field">Tên bản nhạc<input id="midiTitle" maxlength="95" value="'+escapeHtml(initConfig.title||'Bản MIDI')+'"></label>'+
+  '<h3 class="track-h">Chọn rãnh và phân tay</h3>'+
+  '<div class="mid-tracks">'+mid.parts.map((part,i)=>'<label><span>'+escapeHtml(part.name)+'<small>Kênh '+(part.ch+1)+' · '+part.count+' nốt · '+trackRangeLabel(mid,part.id)+'</small></span><select aria-label="Phân tay rãnh '+(i+1)+'" data-part="'+part.id+'">'+opts.map(([v,n])=>'<option value="'+v+'" '+(modes[part.id]===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>').join('')+'</div>'+
+  '<label class="mid-split">Kiểu tách 2 tay<select id="midiSplitMode"><option value="dynamic" '+(splitMode==='dynamic'?'selected':'')+'>Thông minh theo đường giai điệu động</option><option value="fixed" '+(splitMode==='fixed'?'selected':'')+'>Cắt cố định tại một nốt</option></select></label>'+
+  '<label class="mid-split" id="midiSplitRow">Tay phải bắt đầu từ<select id="midiSplit">'+[48,53,55,57,60,62,64,65,67,72].map(m=>'<option value="'+m+'" '+(m===splitVal?'selected':'')+'>'+noteName(m,true)+' ('+noteName(m,true,'en')+')</option>').join('')+'</select></label>'+
+  '<label class="mid-split">Độ mịn khắc nốt<select id="midiQuant"><option value="auto" '+(qMode==='auto'?'selected':'')+'>Thông minh (1/32 + liên ba — khuyên dùng)</option><option value="16th" '+(qMode==='16th'?'selected':'')+'>Làm tròn móc kép (1/16)</option><option value="8th" '+(qMode==='8th'?'selected':'')+'>Làm tròn móc đơn (1/8 — dễ đọc)</option><option value="raw" '+(qMode==='raw'?'selected':'')+'>Giữ nguyên thời điểm MIDI gốc</option></select></label>'+
+  '<p class="source">Tự nhận diện giọng, tách dấu thăng/giáng theo hướng giai điệu, lọc nốt lỗi siêu ngắn, nối tie qua vạch nhịp, đọc pedal CC64 và gợi ý số ngón công thái học (DP).</p><p id="midiError" role="alert"></p>',
+  existingId?action('applyMidiReconfig','Áp dụng thay đổi','check','primary'):(action('addMidi','Thêm vào thư viện','','')+action('practiceMidi','Thêm và tập ngay','piano')),'guide');
+ const toggle=()=>{
+  const hasSplit=$$('[data-part]').some(el=>el.value==='split');
+  $('#midiSplitMode').closest('.mid-split').hidden=!hasSplit;
+  $('#midiSplitRow').hidden=!hasSplit||$('#midiSplitMode').value!=='fixed';
+ };
+ $$('[data-part]').forEach(el=>el.onchange=toggle);
+ $('#midiSplitMode').onchange=toggle;
+ toggle();
+}
+function editMidiPiece(q){
+ if(!q?.midi||!q.rawMidi)return;
+ try{
+  const mid=readSMF(q.rawMidi);
+  openMidiConfigDialog(mid,q.rawMidi,q.config||{title:q.title,modes:defaultAssignments(mid),split:60,splitMode:'dynamic',quantMode:'auto'},q.id);
+ }catch(e){toast('Không đọc lại được dữ liệu MIDI gốc: '+e.message)}
+}
 async function chooseMidi(file){
  if(!file)return;
  try{
   if(file.size>8000000)throw Error('Vui lòng dùng tệp MIDI dưới 8 MB.');
   const bytes=new Uint8Array(await file.arrayBuffer()),mid=readSMF(bytes);
   const title=plainText(file.name.replace(/\.(mid|midi)$/i,'').replaceAll('_',' '),mid.title||'Bản MIDI');
-  const modes=defaultAssignments(mid);
-  pendingMidi={mid,bytes};
-  const opts=[['split','Chia theo nốt'],['L','Tay trái'],['R','Tay phải'],['off','Bỏ qua']];
-  dialog('Thêm MIDI vào thư viện',
-   '<div class="mid-meta">MIDI '+mid.format+' · '+mid.notes.length.toLocaleString('vi-VN')+' nốt · '+mid.meter+'/'+mid.den+' · '+Math.round(mid.bpm)+' BPM</div>'+
-   '<label class="field">Tên bản nhạc<input id="midiTitle" maxlength="95" value="'+escapeHtml(title)+'"></label>'+
-   '<h3 class="track-h">Chọn rãnh và chia tay</h3>'+
-   '<div class="mid-tracks">'+mid.parts.map((part,i)=>'<label><span>'+escapeHtml(part.name)+'<small>Kênh '+(part.ch+1)+' · '+part.count+' nốt</small></span><select aria-label="Phân tay rãnh '+(i+1)+'" data-part="'+part.id+'">'+opts.map(([v,n])=>'<option value="'+v+'" '+(modes[part.id]===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>').join('')+'</div>'+
-   '<label class="mid-split">Tay phải bắt đầu từ<select id="midiSplit">'+[48,53,55,57,60,62,64,65,67,72].map(m=>'<option value="'+m+'" '+(m===60?'selected':'')+'>'+noteName(m,true)+' ('+noteName(m,true,'en')+')</option>').join('')+'</select></label>'+
-   '<label class="mid-split">Khắc nốt bản nhạc<select id="midiQuant"><option value="auto" selected>Tự động thông minh (1/32 + liên ba — khuyên dùng)</option><option value="16th">Làm tròn nốt móc kép (1/16)</option><option value="raw">Giữ nguyên thời điểm MIDI gốc</option></select></label>'+
-   '<p class="source">Tự động nhận diện giọng, tách dấu thăng/giáng theo hướng giai điệu, nối tie qua vạch nhịp, đọc pedal CC64, nhóm beam nghiêng theo nhịp gốc và gợi ý số ngón công thái học (DP).</p><p id="midiError" role="alert"></p>',
-   action('addMidi','Thêm vào thư viện','','')+action('practiceMidi','Thêm và tập ngay','piano'),'guide');
-  const toggle=()=>$('.mid-split').hidden=!$$('[data-part]').some(el=>el.value==='split');
-  $$('[data-part]').forEach(el=>el.onchange=toggle);toggle();
+  openMidiConfigDialog(mid,bytes,{title,modes:defaultAssignments(mid),split:60,splitMode:'dynamic',quantMode:'auto'},null);
  }catch(e){dialog('Không đọc được MIDI','<p>'+escapeHtml(e.message)+'</p>',action('close','Đã hiểu'))}
 }
-async function addMidi(practiceNow){
+async function addMidi(practiceNow,reconfig=false){
  if(!pendingMidi)return;
  const {mid,bytes}=pendingMidi;
  const quantMode=$('#midiQuant')?.value||'auto';
- const config={title:$('#midiTitle').value,modes:Object.fromEntries($$('[data-part]').map(el=>[el.dataset.part,el.value])),split:+$('#midiSplit').value,quantMode,snap:quantMode==='16th'};
- const id='midi-'+Date.now(), buttons=$$('.dialog-bottom button');
+ const splitMode=$('#midiSplitMode')?.value||'dynamic';
+ const config={title:$('#midiTitle').value,modes:Object.fromEntries($$('[data-part]').map(el=>[el.dataset.part,el.value])),split:+$('#midiSplit').value,splitMode,quantMode,snap:quantMode==='16th'};
+ const id=(reconfig&&editingMidiId)?editingMidiId:('midi-'+Date.now());
+ const buttons=$$('.dialog-bottom button');
  buttons.forEach(el=>el.disabled=true);
  try{
-  const duplicate=library.find(q=>q.midi&&JSON.stringify(q.config)===JSON.stringify(config)&&q.rawMidi.length===bytes.length&&bytes.every((v,i)=>q.rawMidi[i]===v));
+  const duplicate=!reconfig&&library.find(q=>q.midi&&JSON.stringify(q.config)===JSON.stringify(config)&&q.rawMidi.length===bytes.length&&bytes.every((v,i)=>q.rawMidi[i]===v));
   const score=duplicate||midiPiece(mid,config,id,bytes);
   if(!duplicate){
    try{await midiStorage('put',{id,bytes,config})}
    catch{throw Error('Không lưu được MIDI. Hãy kiểm tra dung lượng và quyền lưu dữ liệu của trình duyệt.')}
-   byId[id]=score;library.push(score);
+   if(reconfig&&byId[id]){
+    const idx=library.findIndex(x=>x.id===id);
+    if(idx>=0)library[idx]=score;
+    byId[id]=score;
+   }else{byId[id]=score;library.push(score)}
   }
-  pendingMidi=null;modal.close();
-  if(practiceNow)openPiece(score.id);
+  pendingMidi=null;editingMidiId=null;modal.close();
+  if(reconfig||practiceNow)openPiece(score.id);
   else{route();genre='MIDI';$('#genre').value=genre;listCards()}
-  toast(duplicate?'Bản MIDI này đã có trong thư viện.':'Đã chuyển “'+score.title+'” thành bản nhạc & bài luyện tập!');
+  toast(reconfig?'Đã khắc lại bản nhạc MIDI theo cấu hình mới!':duplicate?'Bản MIDI này đã có trong thư viện.':'Đã chuyển “'+score.title+'” thành bản nhạc & bài luyện tập!');
  }catch(e){if($('#midiError'))$('#midiError').textContent=e.message}
  finally{buttons.forEach(el=>el.disabled=false)}
+}
+// Pure-JS Standard MIDI File Type 0 exporter (saves transposed / simplified / edited arrangement!)
+function buildSimpleSMF(q){
+ const ppq=480, den=q.den||4, unit=4/den;
+ const writeVLQ=val=>{
+  let v=Math.max(0,Math.floor(val));const out=[v&0x7f];
+  while((v>>=7)>0)out.unshift((v&0x7f)|0x80);
+  return out;
+ };
+ const events=[];
+ const usPerQ=Math.round(60e6/Math.max(24,(q.bpm||100)*unit));
+ events.push({tick:0,data:[0xff,0x51,0x03,(usPerQ>>16)&255,(usPerQ>>8)&255,usPerQ&255]});
+ for(const n of q.notes){
+  const t0=Math.round(n.t*unit*ppq);
+  const t1=Math.max(t0+20,Math.round((n.t+(n.realD??n.d))*unit*ppq));
+  const vel=clamp(Math.round((n.v||88)*(n.hand==='L'?0.8:1)),24,120);
+  events.push({tick:t0,data:[0x90,n.m,vel]});
+  events.push({tick:t1,data:[0x80,n.m,0]});
+ }
+ events.sort((a,b)=>a.tick-b.tick||(a.data[0]-b.data[0]));
+ const track=[];let prevTick=0;
+ for(const ev of events){
+  track.push(...writeVLQ(ev.tick-prevTick),...ev.data);
+  prevTick=ev.tick;
+ }
+ track.push(0x00,0xff,0x2f,0x00);
+ const hdr=[0x4d,0x54,0x68,0x64,0,0,0,6,0,0,0,1,(ppq>>8)&255,ppq&255];
+ const len=track.length;
+ const mtrk=[0x4d,0x54,0x72,0x6b,(len>>24)&255,(len>>16)&255,(len>>8)&255,len&255,...track];
+ return new Uint8Array([...hdr,...mtrk]);
 }
 async function deleteMidi(q){
  try{

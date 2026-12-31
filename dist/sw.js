@@ -1,25 +1,26 @@
 'use strict';
-const CACHE = 'pianora-web-2b48e20d9c';
+const CACHE = 'pianora-web-f58201dc81';
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
-  "./Pianora.css?v=2b48e20d9c",
-  "./Pianora-bia.css?v=2b48e20d9c",
-  "./Pianora-bia2.css?v=2b48e20d9c",
-  "./Pianora-nhac.js?v=2b48e20d9c",
-  "./Pianora-luyen-ngon.js?v=2b48e20d9c",
-  "./Pianora-dan.js?v=2b48e20d9c",
-  "./Pianora-hand.js?v=2b48e20d9c",
-  "./Pianora-hand3d.js?v=2b48e20d9c",
-  "./Pianora-ngon.js?v=2b48e20d9c",
-  "./Pianora-xml.js?v=2b48e20d9c",
-  "./Pianora-midi.js?v=2b48e20d9c",
-  "./Pianora-tools.js?v=2b48e20d9c",
-  "./Pianora-lab.js?v=2b48e20d9c",
-  "./Pianora-am-thanh.js?v=2b48e20d9c",
-  "./Pianora-app.js?v=2b48e20d9c"
+  "./Pianora.css?v=f58201dc81",
+  "./Pianora-bia.css?v=f58201dc81",
+  "./Pianora-bia2.css?v=f58201dc81",
+  "./Pianora-nhac.js?v=f58201dc81",
+  "./Pianora-luyen-ngon.js?v=f58201dc81",
+  "./Pianora-dan.js?v=f58201dc81",
+  "./Pianora-hand.js?v=f58201dc81",
+  "./Pianora-hand3d.js?v=f58201dc81",
+  "./Pianora-ngon.js?v=f58201dc81",
+  "./Pianora-xml.js?v=f58201dc81",
+  "./Pianora-midi.js?v=f58201dc81",
+  "./Pianora-tools.js?v=f58201dc81",
+  "./Pianora-learn.js?v=f58201dc81",
+  "./Pianora-lab.js?v=f58201dc81",
+  "./Pianora-am-thanh.js?v=f58201dc81",
+  "./Pianora-app.js?v=f58201dc81"
 ];
 
 self.addEventListener('install', event => {
